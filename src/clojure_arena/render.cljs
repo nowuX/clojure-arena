@@ -1,49 +1,53 @@
 (ns clojure-arena.render
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.assets :as assets]
+            [clojure-arena.game :as game]
             [clojure-arena.ledge :as ledge]
             [clojure-arena.transport :as transport]))
 
 (defn draw-background [canvas]
-  (let [context (.getContext canvas "2d")]
-    (set! (.-fillStyle context) "#101010")
-    (.fillRect context 0 0 (.-width canvas) (.-height canvas))))
+  (when-not (assets/draw-stage-background! canvas)
+    (let [context (.getContext canvas "2d")]
+      (set! (.-fillStyle context) "#101010")
+      (.fillRect context 0 0 (.-width canvas) (.-height canvas)))))
 
-(defn draw-platform [canvas {:keys [x y width height color type]}]
-  (let [context (.getContext canvas "2d")]
-    (if (= type :semisolid)
-      (do
-        (set! (.-strokeStyle context) color)
-        (set! (.-lineWidth context) 2)
-        (.strokeRect context x y width height))
-      (do
-        (set! (.-fillStyle context) color)
-        (.fillRect context x y width height)))))
+(defn draw-platform [canvas {:keys [x y width height color type] :as platform}]
+  (when-not (assets/draw-platform-sprite! canvas platform)
+    (let [context (.getContext canvas "2d")]
+      (if (= type :semisolid)
+        (do
+          (set! (.-strokeStyle context) color)
+          (set! (.-lineWidth context) 2)
+          (.strokeRect context x y width height))
+        (do
+          (set! (.-fillStyle context) color)
+          (.fillRect context x y width height))))))
 
 (defn draw-player [canvas {:keys [x y radius color facing] :as player}]
-  (let [context (.getContext canvas "2d")
-        previous-fill (.-fillStyle context)
-        previous-stroke (.-strokeStyle context)
-        previous-width (.-lineWidth context)]
-    (try
-      (set! (.-fillStyle context) color)
-      (.beginPath context)
-      (.arc context x y radius 0 (* 2 js/Math.PI))
-      (.fill context)
-      (set! (.-fillStyle context) "#f2f2f2")
-      (.beginPath context)
-      (.arc context (+ x (* radius (if (= facing :left) -0.5 0.5)))
-            y 3 0 (* 2 js/Math.PI))
-      (.fill context)
-      (when (game/protected-player? player)
-        (set! (.-strokeStyle context) "#f2f2f2")
-        (set! (.-lineWidth context) 2)
+  (when-not (assets/draw-fighter-sprite! canvas player)
+    (let [context (.getContext canvas "2d")
+          previous-fill (.-fillStyle context)
+          previous-stroke (.-strokeStyle context)
+          previous-width (.-lineWidth context)]
+      (try
+        (set! (.-fillStyle context) color)
         (.beginPath context)
-        (.arc context x y (+ radius 5) 0 (* 2 js/Math.PI))
-        (.stroke context))
-      (finally
-        (set! (.-fillStyle context) previous-fill)
-        (set! (.-strokeStyle context) previous-stroke)
-        (set! (.-lineWidth context) previous-width)))))
+        (.arc context x y radius 0 (* 2 js/Math.PI))
+        (.fill context)
+        (set! (.-fillStyle context) "#f2f2f2")
+        (.beginPath context)
+        (.arc context (+ x (* radius (if (= facing :left) -0.5 0.5)))
+              y 3 0 (* 2 js/Math.PI))
+        (.fill context)
+        (when (game/protected-player? player)
+          (set! (.-strokeStyle context) "#f2f2f2")
+          (set! (.-lineWidth context) 2)
+          (.beginPath context)
+          (.arc context x y (+ radius 5) 0 (* 2 js/Math.PI))
+          (.stroke context))
+        (finally
+          (set! (.-fillStyle context) previous-fill)
+          (set! (.-strokeStyle context) previous-stroke)
+          (set! (.-lineWidth context) previous-width))))))
 
 (defn draw-dash-cue
   "Draws neutral trailing streaks while dash immunity is active."
@@ -113,24 +117,25 @@
         (set! (.-textBaseline context) previous-baseline)))))
 
 (defn draw-projectile
-  "Draws a neutral projectile circle without altering surrounding Canvas state."
-  [canvas {:keys [x y radius]}]
-  (let [context (.getContext canvas "2d")
-        previous-fill (.-fillStyle context)
-        previous-stroke (.-strokeStyle context)
-        previous-width (.-lineWidth context)]
-    (try
-      (set! (.-fillStyle context) "#f2f2f2")
-      (set! (.-strokeStyle context) "#9c9c9c")
-      (set! (.-lineWidth context) 1.5)
-      (.beginPath context)
-      (.arc context x y radius 0 (* 2 js/Math.PI))
-      (.fill context)
-      (.stroke context)
-      (finally
-        (set! (.-fillStyle context) previous-fill)
-        (set! (.-strokeStyle context) previous-stroke)
-        (set! (.-lineWidth context) previous-width)))))
+  "Draws grenade artwork when loaded or a neutral projectile circle without altering Canvas state."
+  [canvas {:keys [x y radius] :as projectile}]
+  (when-not (assets/draw-grenade-sprite! canvas projectile)
+    (let [context (.getContext canvas "2d")
+          previous-fill (.-fillStyle context)
+          previous-stroke (.-strokeStyle context)
+          previous-width (.-lineWidth context)]
+      (try
+        (set! (.-fillStyle context) "#f2f2f2")
+        (set! (.-strokeStyle context) "#9c9c9c")
+        (set! (.-lineWidth context) 1.5)
+        (.beginPath context)
+        (.arc context x y radius 0 (* 2 js/Math.PI))
+        (.fill context)
+        (.stroke context)
+        (finally
+          (set! (.-fillStyle context) previous-fill)
+          (set! (.-strokeStyle context) previous-stroke)
+          (set! (.-lineWidth context) previous-width))))))
 
 (defn draw-nova-windup-cue
   "Draws an expanding neutral outline toward 125 px while Nova winds up."

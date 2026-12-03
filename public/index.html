@@ -20,6 +20,12 @@
     .player-swatch { flex: 0 0 12px; width: 12px; height: 12px; display: inline-block; }
     .nova-bar { flex: 0 0 auto; display: inline-block; width: 64px; height: 8px; background: #101010; border: 1px solid #484848; vertical-align: middle; }
     .nova-bar-fill { display: block; height: 100%; width: 0%; background: #f2f2f2; }
+    .music-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 800px; margin: 12px 0; padding: 10px 12px; background: #181818; border: 1px solid #484848; }
+    .music-bar button, .music-bar select { background: #242424; color: #f2f2f2; border: 1px solid #484848; padding: 5px 10px; font: inherit; font-size: 0.88rem; cursor: pointer; }
+    .music-bar button[aria-pressed="true"] { border-color: #f2f2f2; }
+    .music-vol { display: inline-flex; align-items: center; gap: 6px; color: #b3b3b3; font-size: 0.88rem; }
+    .music-vol input { width: 88px; accent-color: #f2f2f2; }
+    #music-now-playing { color: #b3b3b3; font-size: 0.88rem; margin-left: auto; }
     :focus-visible { outline: 2px solid #f2f2f2; outline-offset: 3px; }
     @media (max-width: 480px) {
       body { padding: 12px; }
@@ -33,6 +39,18 @@
   <p id="status" role="status">Cargando…</p>
   <p id="controls">A / D: izquierda y derecha. W: salto, salto extra en el aire o subir desde un borde. S: bajar de una plataforma semisólida o soltar un borde. Shift: impulso rápido (Dash) hacia donde miras, con 2,5 s de espera. Q: anti-empuje durante 5 s (los golpes suman porcentaje pero no te lanzan), con 10 s de espera; si la pulsas durante un Dash se activa al terminarlo. E: reduce tu porcentaje un 30 %, con 12 s de espera; también espera al final del Dash. R: lanza una granada hacia donde miras, con 13 s de espera (termina la protección al reaparecer). F: con 100 de carga, prepara 0,25 s y desata una Nova radial a 125 px (termina la protección al reaparecer). Clic principal en la arena: golpe. Espera el primer aterrizaje para moverte.</p>
   <p id="connection-status" role="status">Conexión pendiente.</p>
+  <div class="music-bar" role="region" aria-label="Música de partida">
+    <button id="music-toggle" type="button" aria-pressed="false">Música: OFF</button>
+    <select id="music-select" aria-label="Seleccionar pista orquestal">
+      <option value="auto">Auto (según fase)</option>
+      <option value="menu">01 · Tema Principal</option>
+      <option value="battle">02 · Arena Battlefield</option>
+      <option value="nova">03 · Nova Final Dest.</option>
+      <option value="victory">04 · Fanfarria Victoria</option>
+    </select>
+    <label class="music-vol">Volumen <input id="music-volume" type="range" min="0" max="100" value="55" aria-label="Volumen de música"></label>
+    <span id="music-now-playing">Orquesta lista (Auto según fase)</span>
+  </div>
   <canvas id="arena" width="800" height="480" aria-label="Arena de juego" aria-describedby="controls connection-status"></canvas>
   <section aria-labelledby="match-title">
     <h2 id="match-title">Partida</h2>

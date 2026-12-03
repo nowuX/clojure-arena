@@ -2,6 +2,7 @@
   (:require [clojure-arena.game :as game]
             [clojure-arena.hud :as hud]
             [clojure-arena.input :as input]
+            [clojure-arena.music :as music]
             [clojure-arena.render :as render]
             [clojure-arena.transport :as transport]))
 
@@ -53,11 +54,13 @@
         world-snapshot @world]
     (render/draw-world canvas world-snapshot)
     (hud/render-match! world-snapshot)
+    (music/sync-track! world-snapshot)
     (reset! frame-id
             (js/requestAnimationFrame (partial frame canvas timestamp remainder)))))
 
 (defn stop! []
   (transport/stop!)
+  (music/stop!)
   (hud/clear-caches!)
   (reset! reset-frame-time? false)
   (when-let [canvas @input-canvas]
@@ -84,6 +87,7 @@
     (reset! input-canvas canvas)
     (render/draw-world canvas world-snapshot)
     (hud/render-match! world-snapshot)
+    (music/bind-controls! world)
     (reset! frame-id (js/requestAnimationFrame (partial frame canvas nil 0))))
   (when-let [location (.-location js/window)]
     (transport/start! (.-href location))))
