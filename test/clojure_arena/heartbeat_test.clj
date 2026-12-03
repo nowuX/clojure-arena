@@ -1,6 +1,6 @@
 (ns clojure-arena.heartbeat-test
   (:require [clojure.test :refer [deftest is]]
-            [clojure-arena.heartbeat :as heartbeat])
+            [clojure-arena.latido :as latido])
   (:import [java.io StringWriter]
            [java.util.concurrent ScheduledExecutorService ScheduledFuture]))
 
@@ -19,7 +19,7 @@
   (let [clock (fake-clock)
         probes (atom [])
         timeouts (atom [])
-        driver (heartbeat/make-driver
+        driver (latido/make-driver
                 (fn [token payload]
                   (swap! probes conj {:token token :payload (vec payload)}))
                 (:now-ns clock))]
@@ -60,7 +60,7 @@
   (let [clock (fake-clock)
         probes (atom [])
         timeouts (atom 0)
-        driver (heartbeat/make-driver
+        driver (latido/make-driver
                 (fn [_ payload] (swap! probes conj (vec payload)))
                 (:now-ns clock))]
     ((:register! driver) :player #(swap! timeouts inc))
@@ -90,7 +90,7 @@
   (let [clock (fake-clock)
         probes (atom [])
         timeouts (atom 0)
-        driver (heartbeat/make-driver
+        driver (latido/make-driver
                 (fn [_ payload] (swap! probes conj (vec payload)))
                 (:now-ns clock))]
     ((:register! driver) :player #(swap! timeouts inc))
@@ -116,7 +116,7 @@
         probes (atom [])
         old-timeouts (atom 0)
         new-timeouts (atom 0)
-        driver (heartbeat/make-driver
+        driver (latido/make-driver
                 (fn [_ payload] (swap! probes conj (vec payload)))
                 (:now-ns clock))]
     ((:register! driver) :player #(swap! old-timeouts inc))
@@ -143,7 +143,7 @@
   (let [clock (fake-clock)
         healthy-probes (atom 0)
         healthy-timeouts (atom 0)
-        driver (heartbeat/make-driver
+        driver (latido/make-driver
                 (fn [token _]
                   (when (= token :broken)
                     (throw (ex-info "probe failure" {})))
@@ -165,7 +165,7 @@
 (deftest duplicate-registration-cannot-extend-the-original-deadline
   (let [clock (fake-clock)
         expired (atom [])
-        driver (heartbeat/make-driver (fn [_ _]) (:now-ns clock))]
+        driver (latido/make-driver (fn [_ _]) (:now-ns clock))]
     ((:register! driver) :player #(swap! expired conj :original))
     ((:advance-ms! clock) 14999)
     ((:register! driver) :player #(swap! expired conj :duplicate))
@@ -178,14 +178,14 @@
   (let [clock (fake-clock)
         probes (atom 0)
         timeouts (atom 0)
-        driver (heartbeat/make-driver
+        driver (latido/make-driver
                 (fn [_ _] (swap! probes inc))
                 (:now-ns clock))]
     ((:register! driver) :player #(swap! timeouts inc))
-    (let [{:keys [executor task] :as started} (heartbeat/start! driver)]
+    (let [{:keys [executor task] :as started} (latido/start! driver)]
       (is (instance? ScheduledExecutorService executor))
       (is (instance? ScheduledFuture task))
-      (heartbeat/stop! started)
+      (latido/stop! started)
       (is (.isCancelled ^ScheduledFuture task))
       (is (.isTerminated ^ScheduledExecutorService executor))
       ((:pulse! driver))

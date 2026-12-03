@@ -1,11 +1,11 @@
 (ns clojure-arena.controlled-player-ui-test
   (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.string :as string]
-            [clojure-arena.client :as client]
-            [clojure-arena.hud :as client-hud]
+            [clojure-arena.cliente :as cliente]
+            [clojure-arena.panel :as client-hud]
             [clojure-arena.hud-test-support :as hud]
-            [clojure-arena.render :as render]
-            [clojure-arena.transport :as transport]))
+            [clojure-arena.dibujo :as dibujo]
+            [clojure-arena.conexion :as conexion]))
 
 (defn window-double []
   #js {:addEventListener (fn [& _] nil)
@@ -27,10 +27,10 @@
             (js/Reflect.deleteProperty js/globalThis name)))))))
 
 (defn reset-client! []
-  (reset! transport/connection nil)
-  (reset! transport/connection-state {:status :closed})
+  (reset! conexion/connection nil)
+  (reset! conexion/connection-state {:status :closed})
   (with-redefs [js/cancelAnimationFrame (fn [& _] nil)]
-    (client/stop!)))
+    (cliente/stop!)))
 
 (defn scenario-world []
   (-> (hud/sample-world)
@@ -55,11 +55,11 @@
   (hud/canvas-text context))
 
 (defn draw-with-controls! [canvas world drawn-bodies]
-  (with-redefs [render/draw-background (fn [_canvas] nil)
-                render/draw-platform (fn [_canvas _platform] nil)
-                render/draw-player (fn [_canvas player]
+  (with-redefs [dibujo/draw-background (fn [_canvas] nil)
+                dibujo/draw-platform (fn [_canvas _platform] nil)
+                dibujo/draw-player (fn [_canvas player]
                                      (swap! drawn-bodies conj (:x player)))]
-    (render/draw-world canvas world)))
+    (dibujo/draw-world canvas world)))
 
 (deftest offline-control-label-and-current-row-default-to-player-one
   (let [dom (hud/make-dom)
@@ -69,8 +69,8 @@
         canvas (hud/canvas ctx)
         bodies (atom [])]
     (with-dom dom (fn []
-      (reset! transport/connection nil)
-      (reset! transport/connection-state {:status :closed})
+      (reset! conexion/connection nil)
+      (reset! conexion/connection-state {:status :closed})
       (reset-client!)
       (hud/reset-counters! counters)
       (client-hud/render-match! world)
@@ -110,8 +110,8 @@
         bodies (atom [])]
     (with-dom dom (fn []
       (reset-client!)
-      (reset! transport/connection socket)
-      (reset! transport/connection-state
+      (reset! conexion/connection socket)
+      (reset! conexion/connection-state
               {:status :ready
                :admission :accepted
                :identity {:player-id :player-2 :color :crimson}})
@@ -125,7 +125,7 @@
 
       (reset! (.-calls ctx) [])
       (reset! bodies [])
-      (reset! transport/connection-state
+      (reset! conexion/connection-state
               {:status :ready
                :admission :accepted
                :identity {:player-id :player-2 :color :crimson}
@@ -139,11 +139,11 @@
 
       (reset! (.-calls ctx) [])
       (reset! bodies [])
-      (swap! transport/connection-state assoc
+      (swap! conexion/connection-state assoc
              :status :error :error {:kind :network})
       (client-hud/render-match! world)
       (draw-with-controls! canvas world bodies)
-      (is (transport/connected?)
+      (is (conexion/connected?)
           "a transient error keeps an admitted, open session's control identity")
       (is (= ["Tú"] (label-texts ctx)))
       (is (row-controlled? dom "player-2"))
@@ -161,8 +161,8 @@
         bodies (atom [])]
     (with-dom dom (fn []
       (reset-client!)
-      (reset! transport/connection socket)
-      (reset! transport/connection-state
+      (reset! conexion/connection socket)
+      (reset! conexion/connection-state
               {:status :ready :admission :accepted
                :identity {:player-id :player-3 :color :amber}
                :snapshot {:tick 2 :world world}})
@@ -175,7 +175,7 @@
 
       (reset! (.-calls ctx) [])
       (reset! bodies [])
-      (reset! transport/connection-state
+      (reset! conexion/connection-state
               {:status :ready :admission :accepted
                :identity {:player-id :player-4 :color :green}
                :snapshot {:tick 3 :world world}})
@@ -188,8 +188,8 @@
 
       (reset! (.-calls ctx) [])
       (reset! bodies [])
-      (reset! transport/connection #js {:readyState 1 :close (fn [& _] nil)})
-      (reset! transport/connection-state
+      (reset! conexion/connection #js {:readyState 1 :close (fn [& _] nil)})
+      (reset! conexion/connection-state
               {:status :ready :admission :accepted
                :identity {:player-id :player-4 :color :green}})
       (client-hud/render-match! world)

@@ -1,7 +1,7 @@
 (ns clojure-arena.server-tick-test
   (:require [clojure.test :refer [deftest is]]
-            [clojure-arena.server :as server]
-            [clojure-arena.ticker :as ticker]
+            [clojure-arena.servidor :as servidor]
+            [clojure-arena.reloj :as reloj]
             [clojure-arena.websocket-test :as websocket-test]
             [org.httpkit.server :as http])
   (:import [java.util.concurrent CountDownLatch ScheduledExecutorService TimeUnit]))
@@ -25,13 +25,13 @@
 (deftest server-clock-is-independent-of-browser-count-and-stops-on-rebind
   (let [host (or (System/getenv "CLOJURE_ARENA_TEST_HOST") "127.0.0.1")
         handles (atom [])
-        original-start ticker/start!
+        original-start reloj/start!
         start-server! (fn [port]
-                        (with-redefs [ticker/start! (fn [room-agent]
+                        (with-redefs [reloj/start! (fn [room-agent]
                                                      (let [handle (original-start room-agent)]
                                                        (swap! handles conj handle)
                                                        handle))]
-                          (server/start! {:host host :port port})))
+                          (servidor/start! {:host host :port port})))
         instance (start-server! 0)
         port (http/server-port instance)
         connections (atom [])
@@ -51,7 +51,7 @@
       (is (every? #(and (== 264 (:y %)) (false? (:spawn-locked? %)))
                   (vals (get-in @first-room [:room :world :players])))
           "all four players fall and unlock without browser rendering or more input")
-      (server/stop! instance)
+      (servidor/stop! instance)
       (is (.isTerminated ^ScheduledExecutorService (:executor first-handle)))
       (let [stopped-state @first-room
             restarted (start-server! port)
@@ -63,33 +63,33 @@
           (is (= stopped-state @first-room)
               "the old room must remain stopped while its replacement advances")
           (finally
-            (server/stop! restarted))))
+            (servidor/stop! restarted))))
       (finally
         (doseq [{:keys [websocket]} @connections]
           (#'websocket-test/abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest failed-http-bind-does-not-start-another-clock
-  (let [instance (server/start! {:host "127.0.0.1" :port 0})
+  (let [instance (servidor/start! {:host "127.0.0.1" :port 0})
         starts (atom 0)]
     (try
-      (with-redefs [ticker/start! (fn [_] (swap! starts inc))]
+      (with-redefs [reloj/start! (fn [_] (swap! starts inc))]
         (is (thrown? Exception
-                     (server/start! {:host "127.0.0.1"
+                     (servidor/start! {:host "127.0.0.1"
                                      :port (http/server-port instance)}))))
       (is (zero? @starts))
       (finally
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest ticker-startup-failure-releases-the-bound-http-port
-  (let [first-server (server/start! {:host "127.0.0.1" :port 0})
+  (let [first-server (servidor/start! {:host "127.0.0.1" :port 0})
         port (http/server-port first-server)]
-    (server/stop! first-server)
-    (with-redefs [ticker/start! (fn [_] (throw (ex-info "Test ticker startup failure" {})))]
+    (servidor/stop! first-server)
+    (with-redefs [reloj/start! (fn [_] (throw (ex-info "Test ticker startup failure" {})))]
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Test ticker startup failure"
-                            (server/start! {:host "127.0.0.1" :port port}))))
-    (let [rebound (server/start! {:host "127.0.0.1" :port port})]
+                            (servidor/start! {:host "127.0.0.1" :port port}))))
+    (let [rebound (servidor/start! {:host "127.0.0.1" :port port})]
       (try
         (is (= port (http/server-port rebound)))
         (finally
-          (server/stop! rebound))))))
+          (servidor/stop! rebound))))))

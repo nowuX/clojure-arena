@@ -1,41 +1,41 @@
 (ns clojure-arena.snapshot-test
-  (:require [clojure-arena.game :as game]
-            [clojure-arena.match :as match]
+  (:require [clojure-arena.mundo :as mundo]
+            [clojure-arena.partida :as partida]
             [clojure-arena.match-test-helpers :as match-helpers]
-            [clojure-arena.projectile :as projectile]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.snapshot :as snapshot]
+            [clojure-arena.granadas :as granadas]
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.esquema :as esquema]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
 (deftest snapshot-message-validation-test
-  (let [snapshot {:type :snapshot :tick 0 :world (match-helpers/running-world game/initial-world)}
+  (let [snapshot {:type :snapshot :tick 0 :world (match-helpers/running-world mundo/initial-world)}
         player-id :player-1
         sample-grenade {:id 1 :kind :grenade :owner-id :player-1
                         :x 422 :y 152 :vx 320 :vy -260
-                        :radius projectile/grenade-radius
-                        :lifetime-seconds-left projectile/grenade-lifetime}
-        waiting-world (match/add-player
-                        (assoc game/initial-world :players {} :match match/initial-match)
-                        :player-1 (game/make-player "#22d3ee" 340 160))
-        countdown-world (match/add-player waiting-world :player-2
-                                          (game/make-player "#e11d48" 380 160))
+                        :radius granadas/grenade-radius
+                        :lifetime-seconds-left granadas/grenade-lifetime}
+        waiting-world (partida/add-player
+                        (assoc mundo/initial-world :players {} :match partida/initial-match)
+                        :player-1 (mundo/make-player "#22d3ee" 340 160))
+        countdown-world (partida/add-player waiting-world :player-2
+                                          (mundo/make-player "#e11d48" 380 160))
         finished-world (-> (:world snapshot)
-                           (match/remove-player :player-2)
-                           (match/remove-player :player-3)
-                           (match/remove-player :player-4))
+                           (partida/remove-player :player-2)
+                           (partida/remove-player :player-3)
+                           (partida/remove-player :player-4))
         infinity #?(:clj Double/POSITIVE_INFINITY :cljs js/Infinity)
         invalid-messages
         [(assoc snapshot :room {:members {}})
          (assoc snapshot :tick nil)
          (assoc snapshot :tick -1)
          (assoc snapshot :tick 1.5)
-         (assoc snapshot :tick (inc snapshot/safe-integer-maximum))
+         (assoc snapshot :tick (inc esquema/safe-integer-maximum))
          (assoc snapshot :world nil)
          (assoc-in snapshot [:world :members] {})
          (assoc-in snapshot [:world :players] nil)
          (assoc-in snapshot [:world :platforms] nil)
-         (assoc-in snapshot [:world :platforms] (seq (:platforms game/initial-world)))
+         (assoc-in snapshot [:world :platforms] (seq (:platforms mundo/initial-world)))
          (update-in snapshot [:world :platforms 0] dissoc :height)
          (update-in snapshot [:world :platforms 0] assoc :extra true)
          (update-in snapshot [:world :platforms 0] assoc :x infinity)
@@ -195,29 +195,29 @@
              (update-in [:world :players] dissoc :player-4)
              (assoc-in [:world :match :contenders :player-4 :forfeited?] true)
              (assoc-in [:world :players :player-5]
-                       (assoc (game/make-player "#22d3ee" 340 160)
+                       (assoc (mundo/make-player "#22d3ee" 340 160)
                               :lifecycle :waiting :stocks 0
                               :last-hit-by :player-2 :last-hit-tick 5)))
          (assoc-in snapshot [:world :players "player-1"]
                    (get-in snapshot [:world :players player-id]))]]
     (testing "the current game factory scene is a complete snapshot"
-      (is (snapshot/snapshot-message? snapshot))
-      (is (protocol/server-message? snapshot))
-      (is (snapshot/snapshot-message?
-           (assoc snapshot :tick snapshot/safe-integer-maximum)))
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message? snapshot))
+      (is (mensajes/server-message? snapshot))
+      (is (esquema/snapshot-message?
+           (assoc snapshot :tick esquema/safe-integer-maximum)))
+      (is (esquema/snapshot-message?
            (assoc-in snapshot [:world :players player-id
                                :drop-through-platform-id] :left)))
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (update-in snapshot [:world :players player-id]
                       assoc :dash-ticks-left 8 :dash-cooldown-left 2.5 :dash-stopped? true))
           "an active dash at its bounds, stopped by a wall, is a valid state")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (update-in snapshot [:world :players player-id]
                       assoc :antiknockback-seconds-left 5 :antiknockback-cooldown-left 10
                       :dash-ticks-left 4 :antiknockback-buffered? true))
           "an active Q at its bounds and a Q buffered during a dash are valid")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (-> snapshot
                (update-in [:world :players player-id]
                           assoc :recover-cooldown-left 12 :dash-ticks-left 2 :recover-buffered? true
@@ -225,29 +225,29 @@
                (assoc-in [:world :match :contenders player-id :accumulated-percentage]
                          56.00000000000001)))
           "a full E cooldown, an E buffered during a dash and fractional percentages are valid")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (-> snapshot
                (update-in [:world :players player-id] assoc :grenade-cooldown-left 13 :nova-charge 17.5)
                (assoc-in [:world :next-event-id] 2)
                (assoc-in [:world :projectiles] [sample-grenade])))
           "a full R cooldown, fractional Nova charge, and one live grenade below next-event-id are valid in running")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (assoc-in snapshot [:world :players player-id :nova-charge] 100))
           "full 100 Nova charge is valid")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (assoc-in snapshot [:world :players player-id :nova-windup-ticks-left] 10))
           "active Nova windup within 1..10 is valid in running")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (update-in snapshot [:world :players player-id]
                       assoc :ledge-side :left :ledge-hang-ticks-left 40 :ledge-grab-available? false))
           "active ledge hang within 1..40 is valid in running")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (update-in snapshot [:world :players player-id]
                       assoc :ledge-side :left :ledge-climb-ticks-left 8 :ledge-grab-available? false))
           "active ledge climb within 1..8 is valid in running")
-      (is (snapshot/snapshot-message? (assoc snapshot :world finished-world))
+      (is (esquema/snapshot-message? (assoc snapshot :world finished-world))
           "a finished world with empty projectiles is valid")
-      (is (snapshot/snapshot-message?
+      (is (esquema/snapshot-message?
            (-> snapshot
                (assoc-in [:world :match :simulation-tick] 10)
                (update-in [:world :players player-id] assoc :last-hit-by :player-2 :last-hit-tick 10)
@@ -260,7 +260,7 @@
           "the valid nullable platform state remains present in factory players"))
     (testing "unknown fields, missing fields, nils, and unsafe values are rejected"
       (doseq [message invalid-messages]
-        (is (not (snapshot/snapshot-message? message))
+        (is (not (esquema/snapshot-message? message))
             (str "expected invalid snapshot: " (pr-str message)))
-        (is (not (protocol/server-message? message))
+        (is (not (mensajes/server-message? message))
             (str "expected invalid server snapshot: " (pr-str message)))))))

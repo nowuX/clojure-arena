@@ -1,6 +1,6 @@
 (ns clojure-arena.hud-test-support
   (:require [clojure.string :as string]
-            [clojure-arena.game :as game]))
+            [clojure-arena.mundo :as mundo]))
 
 (def counter-keys [:created :text-writes :class-writes :style-writes
                    :attribute-writes :append-child :remove-child :replace-children
@@ -163,7 +163,7 @@
      :nova-bar (aget fields 11)}))
 
 (defn sample-player [color x]
-  (assoc (game/make-player color x 160)
+  (assoc (mundo/make-player color x 160)
          :spawn-locked? false
          :stocks 2
          :accumulated-percentage 25))

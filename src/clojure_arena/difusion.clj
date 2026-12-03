@@ -1,4 +1,4 @@
-(ns clojure-arena.publication
+(ns clojure-arena.difusion
   (:import [java.util.concurrent ArrayBlockingQueue ExecutorService Executors
             ThreadFactory TimeUnit]))
 

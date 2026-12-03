@@ -1,11 +1,11 @@
 (ns clojure-arena.websocket-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room]
-            [clojure-arena.server :as server]
-            [clojure-arena.snapshot :as snapshot]
-            [clojure-arena.ticker :as ticker]
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.servidor :as servidor]
+            [clojure-arena.esquema :as esquema]
+            [clojure-arena.reloj :as reloj]
             [org.httpkit.server :as http])
   (:import [java.net URI]
            [java.net.http HttpClient HttpRequest HttpResponse$BodyHandlers
@@ -95,7 +95,7 @@
             [kind value :as event] (.poll ^LinkedBlockingQueue events remaining
                                           TimeUnit/NANOSECONDS)]
         (if (and (= :text kind)
-                 (snapshot/snapshot-message? (protocol/decode value)))
+                 (esquema/snapshot-message? (mensajes/decode value)))
           (recur)
           event)))))
 
@@ -107,8 +107,8 @@
                       {:event event})))))
 
 (defn- await-server-message! [events]
-  (let [message (protocol/decode (await-text! events))]
-    (is (protocol/server-message? message)
+  (let [message (mensajes/decode (await-text! events))]
+    (is (mensajes/server-message? message)
         (str "reply failed server-message? validation: " (pr-str message)))
     message))
 
@@ -133,9 +133,9 @@
   (is (and (keyword? (:player-id message))
            (re-matches #"player-[1-9][0-9]*" (name (:player-id message))))
       (str "player-id must be a :player-N keyword: " (pr-str message)))
-  (is (some #{(:color message)} protocol/player-colors)
+  (is (some #{(:color message)} mensajes/player-colors)
       (str "unknown player color: " (pr-str message)))
-  (is (protocol/server-message? message)
+  (is (mensajes/server-message? message)
       (str "identity failed server-message? validation: " (pr-str message)))
   message)
 
@@ -186,7 +186,7 @@
     (.abort ^WebSocket websocket)))
 
 (defn- start-test-server! [host port]
-  (server/start! {:host host :port port}))
+  (servidor/start! {:host host :port port}))
 
 (defn- http-get [host port path]
   (let [request (-> (HttpRequest/newBuilder
@@ -209,7 +209,7 @@
                  (-> response .headers (.firstValue "Upgrade") (.orElse ""))))
           (is (= "WebSocket connection required\n" (.body response)))))
       (finally
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest websocket-protocol-roundtrip-test
   (let [host (test-host)
@@ -276,19 +276,19 @@
           (finally
             (abort-websocket! websocket))))
       (finally
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest websocket-inputs-are-owned-validated-and-queued-test
   (let [host (test-host)
         captured-room (atom nil)
-        make-room room/make-room
-        instance (with-redefs [room/make-room
+        make-room sala/make-room
+        instance (with-redefs [sala/make-room
                                (fn [deliver-effects!]
                                  (let [room-agent (make-room deliver-effects!)]
                                    (reset! captured-room room-agent)
                                    room-agent))
                                ;; Inspect pending input without automatic consumption.
-                               ticker/start! (constantly nil)]
+                               reloj/start! (constantly nil)]
                    (start-test-server! host 0))
         port (http/server-port instance)
         connections (atom [])]
@@ -309,8 +309,8 @@
           (let [second-identity (await-identity! second-events)
                 first-player (:player-id first-identity)
                 second-player (:player-id second-identity)
-                neutral-inputs {first-player protocol/neutral-input
-                                second-player protocol/neutral-input}]
+                neutral-inputs {first-player mensajes/neutral-input
+                                second-player mensajes/neutral-input}]
             (await-room! room-agent)
             (is (= #{:player-1 :player-2} #{first-player second-player})
                 "two real sockets should own distinct admitted players")
@@ -318,17 +318,17 @@
                    (get-in @room-agent [:room :inputs-by-player])))
 
             (testing "forged and malformed input fields return errors without mutation"
-              (doseq [message [(assoc (assoc protocol/neutral-input :type :input)
+              (doseq [message [(assoc (assoc mensajes/neutral-input :type :input)
                                       :player-id second-player)
-                               (assoc (assoc protocol/neutral-input :type :input)
+                               (assoc (assoc mensajes/neutral-input :type :input)
                                       :connection-token :forged)
-                               (assoc (assoc protocol/neutral-input :type :input)
+                               (assoc (assoc mensajes/neutral-input :type :input)
                                       :position [999 999])
-                               (assoc (assoc protocol/neutral-input :type :input)
+                               (assoc (assoc mensajes/neutral-input :type :input)
                                       :velocity [999 999])
-                               (assoc (assoc protocol/neutral-input :type :input)
+                               (assoc (assoc mensajes/neutral-input :type :input)
                                       :horizontal 2)
-                               (dissoc (assoc protocol/neutral-input :type :input)
+                               (dissoc (assoc mensajes/neutral-input :type :input)
                                        :attack?)]]
                 (expect-reply! first-websocket first-events (pr-str message)
                                {:type :error :code :invalid-message}))
@@ -340,28 +340,28 @@
 
             (testing "waiting sockets retain direction while dropping action taps"
               (send-input-frame! first-websocket first-events room-agent
-                                 (assoc protocol/neutral-input :horizontal -1 :jump? true))
-              (is (= (assoc protocol/neutral-input :horizontal -1)
+                                 (assoc mensajes/neutral-input :horizontal -1 :jump? true))
+              (is (= (assoc mensajes/neutral-input :horizontal -1)
                      (get-in @room-agent [:room :inputs-by-player first-player])))
               (send-input-frame! first-websocket first-events room-agent
-                                 protocol/neutral-input)
-              (is (= protocol/neutral-input
+                                 mensajes/neutral-input)
+              (is (= mensajes/neutral-input
                      (get-in @room-agent [:room :inputs-by-player first-player]))
                   "waiting sockets cannot retain a pending jump")
-              (is (= protocol/neutral-input
+              (is (= mensajes/neutral-input
                      (get-in @room-agent [:room :inputs-by-player second-player]))))
 
             (testing "a valid frame after errors is accepted for the other owner"
               (send-input-frame! second-websocket second-events room-agent
-                                 (assoc protocol/neutral-input :horizontal 1 :drop? true :attack? true))
-              (is (= (assoc protocol/neutral-input :horizontal 1)
+                                 (assoc mensajes/neutral-input :horizontal 1 :drop? true :attack? true))
+              (is (= (assoc mensajes/neutral-input :horizontal 1)
                      (get-in @room-agent [:room :inputs-by-player second-player])))
-              (is (= protocol/neutral-input
+              (is (= mensajes/neutral-input
                      (get-in @room-agent [:room :inputs-by-player first-player])))))))
       (finally
         (doseq [{:keys [websocket]} @connections]
           (abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest websocket-stop-and-rebind-test
   (let [host (test-host)
@@ -387,7 +387,7 @@
           (finally
             (abort-websocket! websocket))))
       (finally
-        (server/stop! first-server)))
+        (servidor/stop! first-server)))
     (let [second-server (start-test-server! host port)]
       (try
         (is (= port (http/server-port second-server))
@@ -402,7 +402,7 @@
             (finally
               (abort-websocket! websocket))))
         (finally
-          (server/stop! second-server))))))
+          (servidor/stop! second-server))))))
 
 (defn- player-number [identity]
   (Long/parseLong (subs (name (:player-id identity)) 7)))
@@ -436,11 +436,11 @@
             (assert-identity! identity))
           (is (= expected-ids (set (map :player-id identities))))
           (is (= 4 (count (set (map :player-id identities)))))
-          (is (= (vec protocol/player-colors)
+          (is (= (vec mensajes/player-colors)
                  (mapv :color (sort-by player-number identities))))
           (is (= 5 (count full)))
           (is (every? #(= {:type :room-full} %) full))
-          (is (every? protocol/server-message? full)))
+          (is (every? mensajes/server-message? full)))
         (testing "accepted sockets remain usable while rejected clients close normally"
           (doseq [[{:keys [websocket events]} admission]
                   (map vector connections admissions)]
@@ -477,7 +477,7 @@
                 (assert-no-event! events "forged input must not add an identity"))))))
       (finally
         (cleanup-async-connections! pending)
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest websocket-server-room-isolation-test
   (let [host (test-host)
@@ -507,5 +507,5 @@
       (finally
         (doseq [{:keys [websocket]} @connections]
           (abort-websocket! websocket))
-        (server/stop! second-server)
-        (server/stop! first-server)))))
+        (servidor/stop! second-server)
+        (servidor/stop! first-server)))))

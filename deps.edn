@@ -3,6 +3,6 @@
         http-kit/http-kit {:mvn/version "2.8.1"}
         ring/ring-core {:mvn/version "1.15.3"}}
  :aliases
- {:server {:main-opts ["-m" "clojure-arena.server"]}
+ {:server {:main-opts ["-m" "clojure-arena.servidor"]}
   :test-server {:extra-paths ["test"]
                 :main-opts ["-m" "clojure-arena.server-test"]}}}

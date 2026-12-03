@@ -1,4 +1,4 @@
-(ns clojure-arena.ledge)
+(ns clojure-arena.bordes)
 
 (def hang-ticks 40)
 (def climb-stage-ticks 4)

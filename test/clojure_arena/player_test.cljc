@@ -1,11 +1,11 @@
 (ns clojure-arena.player-test
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is]]
                :cljs [cljs.test :refer-macros [deftest is]])))
 
 (deftest player-factory-produces-independent-immutable-state
-  (let [a (game/make-player "#22d3ee" 400 160)
-        b (game/make-player "#e11d48" 260 160)
+  (let [a (mundo/make-player "#22d3ee" 400 160)
+        b (mundo/make-player "#e11d48" 260 160)
         world {:players {:a a :b b}}
         changed (update-in world [:players :a] assoc
                            :x 123 :vx 220 :spawn-locked? false
@@ -21,7 +21,7 @@
     (is (= 16 (:radius a)))))
 
 (deftest fixture-identities-are-distinct-from-their-display-colors
-  (let [players (:players game/initial-world)
+  (let [players (:players mundo/initial-world)
         recolored (update-vals players #(assoc % :color "#22d3ee"))]
     (is (= #{:player-1 :player-2 :player-3 :player-4} (set (keys players))))
     (is (= 4 (count (set (map :color (vals players))))))

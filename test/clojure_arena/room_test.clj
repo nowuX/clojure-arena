@@ -1,14 +1,14 @@
 (ns clojure-arena.room-test
   (:require [clojure.test :refer [deftest is]]
-            [clojure-arena.game :as game]
-            [clojure-arena.match :as match]
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.partida :as partida]
             [clojure-arena.match-test-helpers :as match-helpers]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room])
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala])
   (:import [java.util.concurrent CountDownLatch LinkedBlockingQueue TimeUnit]))
 
 (defn- join-room [state connection-token]
-  (room/apply-room-message state
+  (sala/apply-room-message state
                            {:type :join
                             :connection-token connection-token}))
 
@@ -24,23 +24,23 @@
       "room actions and post-commit delivery should not fail the agent"))
 
 (defn- waiting-player [color x]
-  (assoc (game/make-player color x 160)
+  (assoc (mundo/make-player color x 160)
          :lifecycle :waiting
          :stocks 0))
 
 (deftest apply-room-message-is-pure-and-deterministic-test
-  (let [initial room/initial-room
+  (let [initial sala/initial-room
         first-result (join-room initial :connection-a)
         second-result (join-room initial :connection-a)]
     (is (= first-result second-result))
-    (is (= room/initial-room initial))
+    (is (= sala/initial-room initial))
     (is (identical? initial
-                    (:room (room/apply-room-message initial {:type :unknown}))))
-    (is (= {:room (-> room/initial-room
+                    (:room (sala/apply-room-message initial {:type :unknown}))))
+    (is (= {:room (-> sala/initial-room
                       (assoc-in [:members :connection-a]
                                 {:player-id :player-1 :color :cyan})
                       (assoc-in [:inputs-by-player :player-1]
-                                protocol/neutral-input)
+                                mensajes/neutral-input)
                       (assoc :next-player-number 2)
                       (assoc-in [:world :players :player-1]
                                 (waiting-player "#22d3ee" 340)))
@@ -53,20 +53,20 @@
                   (tree-seq coll? seq first-result)))))
 
 (deftest initial-room-has-no-player-inputs-test
-  (is (= 0 (:tick room/initial-room)))
-  (is (= {} (:inputs-by-player room/initial-room)))
-  (is (= match/initial-match (get-in room/initial-room [:world :match])))
-  (is (= protocol/neutral-input
-         protocol/neutral-input)))
+  (is (= 0 (:tick sala/initial-room)))
+  (is (= {} (:inputs-by-player sala/initial-room)))
+  (is (= partida/initial-match (get-in sala/initial-room [:world :match])))
+  (is (= mensajes/neutral-input
+         mensajes/neutral-input)))
 
 (deftest first-four-joins-receive-free-colors-and-monotonic-identities-test
   (let [results (reduce (fn [acc connection-token]
                           (let [result (join-room (:room acc) connection-token)]
                             {:room (:room result)
                              :effects (conj (:effects acc) (first (:effects result)))}))
-                        {:room room/initial-room :effects []}
+                        {:room sala/initial-room :effects []}
                         [:connection-a :connection-b :connection-c :connection-d])]
-    (is (= protocol/player-colors
+    (is (= mensajes/player-colors
            (mapv (comp :color :message) (:effects results))))
     (is (= [:player-1 :player-2 :player-3 :player-4]
            (mapv (comp :player-id :message) (:effects results))))
@@ -77,7 +77,7 @@
 (deftest capacity-rejections-preserve-the-exact-room-and-counter-test
   (let [full-room (reduce (fn [state connection-token]
                             (:room (join-room state connection-token)))
-                          room/initial-room
+                          sala/initial-room
                           [:connection-a :connection-b :connection-c :connection-d])]
     (doseq [connection-token [:connection-e :connection-f]]
       (let [result (join-room full-room connection-token)]
@@ -91,7 +91,7 @@
 (deftest duplicate-joins-return-existing-identity-even-at-capacity-test
   (let [full-room (reduce (fn [state connection-token]
                             (:room (join-room state connection-token)))
-                          room/initial-room
+                          sala/initial-room
                           [:connection-a :connection-b :connection-c :connection-d])
         existing-member (get-in full-room [:members :connection-a])
         duplicate (join-room full-room :connection-a)]
@@ -105,14 +105,14 @@
            (:effects duplicate)))))
 
 (deftest player-number-counter-is-independent-from-palette-position-test
-  (let [seeded-room (-> (:room (join-room room/initial-room :existing))
+  (let [seeded-room (-> (:room (join-room sala/initial-room :existing))
                         (assoc :next-player-number 41))
         result (join-room seeded-room :new-connection)]
     (is (= (-> seeded-room
                (assoc-in [:members :new-connection]
                          {:player-id :player-41 :color :crimson})
                (assoc-in [:inputs-by-player :player-41]
-                         protocol/neutral-input)
+                         mensajes/neutral-input)
                (assoc :next-player-number 42)
                (assoc-in [:world :players :player-41]
                          (waiting-player "#e11d48" 380))
@@ -135,16 +135,16 @@
                    {:type :join}
                    {:type :join :connection-token nil}
                    {:type :join :connection-token :connection-a :extra true}]]
-    (let [result (room/apply-room-message room/initial-room message)]
-      (is (identical? room/initial-room (:room result))
+    (let [result (sala/apply-room-message sala/initial-room message)]
+      (is (identical? sala/initial-room (:room result))
           (str "room should be unchanged for " (pr-str message)))
-      (is (= {:room room/initial-room :effects []} result)
+      (is (= {:room sala/initial-room :effects []} result)
           (str "effects should be empty for " (pr-str message))))))
 
 (deftest make-room-delivers-exact-captured-effects-after-commit-in-fifo-order-test
   (let [room-ref (atom nil)
         callback-records (atom [])
-        room-agent (room/make-room
+        room-agent (sala/make-room
                     (fn [effects]
                       (let [committed-room (:room (deref (deref room-ref)))
                             members (:members committed-room)
@@ -158,13 +158,13 @@
                                 :committed-world-player-ids (set (keys players))}))))]
     (try
       (reset! room-ref room-agent)
-      (is (= {:room room/initial-room :effects []} @room-agent))
+      (is (= {:room sala/initial-room :effects []} @room-agent))
       (is (= #{:room :effects} (set (keys @room-agent))))
-      (room/enqueue-room-message! room-agent {:type :join
+      (sala/enqueue-room-message! room-agent {:type :join
                                                :connection-token :first})
-      (room/enqueue-room-message! room-agent {:type :join
+      (sala/enqueue-room-message! room-agent {:type :join
                                                :connection-token :second})
-      (room/enqueue-room-message! room-agent {:type :join
+      (sala/enqueue-room-message! room-agent {:type :join
                                                :connection-token :third})
       (await-agent! room-agent)
       (is (= [1 2 3] (mapv :committed-member-count @callback-records)))
@@ -180,15 +180,15 @@
               [{:connection-token :third
                 :message {:type :identity :player-id :player-3 :color :amber}}]]
              (mapv :effects @callback-records)))
-      (is (= {:room (-> room/initial-room
+      (is (= {:room (-> sala/initial-room
                         (assoc :members
                                {:first {:player-id :player-1 :color :cyan}
                                 :second {:player-id :player-2 :color :crimson}
                                 :third {:player-id :player-3 :color :amber}})
                         (assoc :inputs-by-player
-                               {:player-1 protocol/neutral-input
-                                :player-2 protocol/neutral-input
-                                :player-3 protocol/neutral-input})
+                               {:player-1 mensajes/neutral-input
+                                :player-2 mensajes/neutral-input
+                                :player-3 mensajes/neutral-input})
                         (assoc :next-player-number 4)
                         (assoc-in [:world :players]
                                   {:player-1 (waiting-player "#22d3ee" 340)
@@ -209,35 +209,35 @@
         (reset! room-ref nil)))))
 
 (deftest waiting-input-retains-direction-and-drops-actions-without-stepping-world-test
-  (let [joined-a (:room (join-room room/initial-room :connection-a))
+  (let [joined-a (:room (join-room sala/initial-room :connection-a))
         joined-b (:room (join-room joined-a :connection-b))
-        input-a (assoc protocol/neutral-input :horizontal 1 :jump? true)
+        input-a (assoc mensajes/neutral-input :horizontal 1 :jump? true)
         before-world (:world joined-b)
-        result (room/apply-room-message
+        result (sala/apply-room-message
                 joined-b (input-message :connection-a input-a))]
     (is (= {:room (assoc-in joined-b [:inputs-by-player :player-1]
-                            (assoc protocol/neutral-input :horizontal 1))
+                            (assoc mensajes/neutral-input :horizontal 1))
             :effects []}
            result))
     (is (= before-world (get-in result [:room :world]))
         "accepting input must not advance or otherwise mutate the world")
     (is (identical? before-world (get-in result [:room :world]))
         "input changes should preserve the existing world value")
-    (is (= protocol/neutral-input
+    (is (= mensajes/neutral-input
            (get-in result [:room :inputs-by-player :player-2])))))
 
 (deftest neutral-input-clears-horizontal-but-retains-pending-actions-test
-  (let [joined (-> (:room (join-room room/initial-room :connection-a))
+  (let [joined (-> (:room (join-room sala/initial-room :connection-a))
                    (update-in [:world :players :player-1]
                               assoc :lifecycle :active :stocks 3)
                    match-helpers/running-room)
-        tap (assoc protocol/neutral-input :horizontal -1 :jump? true :attack? true)
-        tap-result (room/apply-room-message joined
+        tap (assoc mensajes/neutral-input :horizontal -1 :jump? true :attack? true)
+        tap-result (sala/apply-room-message joined
                                            (input-message :connection-a tap))
-        neutral-result (room/apply-room-message
+        neutral-result (sala/apply-room-message
                         (:room tap-result)
-                        (input-message :connection-a protocol/neutral-input))]
-    (is (= (assoc protocol/neutral-input :jump? true :attack? true)
+                        (input-message :connection-a mensajes/neutral-input))]
+    (is (= (assoc mensajes/neutral-input :jump? true :attack? true)
            (get-in neutral-result [:room :inputs-by-player :player-1]))
         "a neutral frame replaces direction while pending action flags stay set")
     (is (= [] (:effects tap-result)))
@@ -245,8 +245,8 @@
     (is (= (:world joined) (get-in neutral-result [:room :world])))))
 
 (deftest rejected-and-unknown-player-inputs-preserve-the-exact-room-test
-  (let [joined (:room (join-room room/initial-room :connection-a))
-        valid-input (assoc protocol/neutral-input :horizontal 1 :jump? true)
+  (let [joined (:room (join-room sala/initial-room :connection-a))
+        valid-input (assoc mensajes/neutral-input :horizontal 1 :jump? true)
         messages [(input-message :unknown-connection valid-input)
                   (input-message :connection-a (assoc valid-input :horizontal 2))
                   (input-message :connection-a (assoc valid-input :jump? 1))
@@ -261,7 +261,7 @@
                   {:type :input :connection-token :connection-a
                    :input valid-input :extra true}]]
     (doseq [message messages]
-      (let [result (room/apply-room-message joined message)]
+      (let [result (sala/apply-room-message joined message)]
         (is (identical? joined (:room result))
             (str "rejected input should preserve room identity for "
                  (pr-str message)))
@@ -270,14 +270,14 @@
 
 (deftest queued-concurrent-inputs-remain-owned-by-their-members-test
   (let [deliveries (atom [])
-        room-agent (room/make-room #(swap! deliveries into %))
+        room-agent (sala/make-room #(swap! deliveries into %))
         submitters [:connection-a :connection-b]
         ready (CountDownLatch. (count submitters))
         start (CountDownLatch. 1)
         finished (CountDownLatch. (count submitters))
         failures (atom [])
-        inputs {:connection-a (assoc protocol/neutral-input :horizontal 1 :jump? true)
-                :connection-b (assoc protocol/neutral-input :horizontal -1 :drop? true :attack? true)}
+        inputs {:connection-a (assoc mensajes/neutral-input :horizontal 1 :jump? true)
+                :connection-b (assoc mensajes/neutral-input :horizontal -1 :drop? true :attack? true)}
         threads (mapv (fn [connection-token]
                         (doto (Thread.
                                ^Runnable
@@ -287,7 +287,7 @@
                                    (try
                                      (when-not (.await start 2 TimeUnit/SECONDS)
                                        (throw (ex-info "start latch timed out" {})))
-                                     (room/enqueue-room-message!
+                                     (sala/enqueue-room-message!
                                       room-agent
                                       (input-message connection-token
                                                      (get inputs connection-token)))
@@ -299,7 +299,7 @@
                       submitters)]
     (try
       (doseq [connection-token submitters]
-        (room/enqueue-room-message! room-agent
+        (sala/enqueue-room-message! room-agent
                                     {:type :join
                                      :connection-token connection-token}))
       (await-agent! room-agent)
@@ -313,8 +313,8 @@
             "concurrent input submitters should enqueue before the deadline")
         (is (empty? @failures) (pr-str @failures))
         (await-agent! room-agent)
-        (is (= {:player-1 (assoc protocol/neutral-input :horizontal 1)
-                :player-2 (assoc protocol/neutral-input :horizontal -1)}
+        (is (= {:player-1 (assoc mensajes/neutral-input :horizontal 1)
+                :player-2 (assoc mensajes/neutral-input :horizontal -1)}
                (get-in @room-agent [:room :inputs-by-player]))
             "concurrent waiting inputs should retain direction and clear one-shot actions")
         (is (= world-before (get-in @room-agent [:room :world]))
@@ -326,12 +326,12 @@
 
 (deftest queued-duplicate-replies-without-allocating-or-replaying-on-waits-test
   (let [deliveries (atom [])
-        room-agent (room/make-room #(swap! deliveries into %))
+        room-agent (sala/make-room #(swap! deliveries into %))
         message {:type :join :connection-token :same-connection}]
-    (room/enqueue-room-message! room-agent message)
+    (sala/enqueue-room-message! room-agent message)
     (await-agent! room-agent)
     (let [committed-room (:room @room-agent)]
-      (room/enqueue-room-message! room-agent message)
+      (sala/enqueue-room-message! room-agent message)
       (await-agent! room-agent)
       (is (identical? committed-room (:room @room-agent)))
       (is (= 2 (get-in @room-agent [:room :next-player-number])))
@@ -350,7 +350,7 @@
         failures (atom [])
         deliveries (LinkedBlockingQueue.)
         room-ref (atom nil)
-        room-agent (room/make-room
+        room-agent (sala/make-room
                     (fn [effects]
                       (let [committed-room (:room (deref (deref room-ref)))
                             members (:members committed-room)
@@ -372,7 +372,7 @@
                                    (try
                                      (when-not (.await start 2 TimeUnit/SECONDS)
                                        (throw (ex-info "start latch timed out" {})))
-                                     (room/enqueue-room-message!
+                                     (sala/enqueue-room-message!
                                       room-agent
                                       {:type :join
                                        :connection-token connection-token})
@@ -458,14 +458,14 @@
         (reset! room-ref nil)))))
 
 (deftest ability-intentions-are-kept-for-active-players-and-discarded-otherwise-test
-  (let [joined (-> (:room (join-room room/initial-room :connection-a))
+  (let [joined (-> (:room (join-room sala/initial-room :connection-a))
                    (update-in [:world :players :player-1] assoc :lifecycle :active :stocks 3)
                    match-helpers/running-room)
-        requests (merge protocol/neutral-input
-                        (zipmap protocol/ability-action-keys (repeat true))
+        requests (merge mensajes/neutral-input
+                        (zipmap mensajes/ability-action-keys (repeat true))
                         {:horizontal 1})
         pending-after (fn [room]
-                        (get-in (room/apply-room-message room (input-message :connection-a requests))
+                        (get-in (sala/apply-room-message room (input-message :connection-a requests))
                                 [:room :inputs-by-player :player-1]))]
     (is (= requests (pending-after joined))
         "an active running contender keeps every requested intention until a tick")
@@ -477,10 +477,10 @@
                            (update-in joined [:world :players :player-1] assoc :lifecycle :eliminated :stocks 0)]
                           ["countdown phase" (assoc-in joined [:world :match :phase] :countdown)]
                           ["finished phase" (assoc-in joined [:world :match :phase] :finished)]]]
-      (is (= (assoc protocol/neutral-input :horizontal 1) (pending-after room))
+      (is (= (assoc mensajes/neutral-input :horizontal 1) (pending-after room))
           (str label " discards one-shot intentions but keeps direction")))
-    (let [accepted (:room (room/apply-room-message joined (input-message :connection-a requests)))
-          ticked (:room (room/apply-room-message accepted {:type :tick}))]
-      (is (= (assoc protocol/neutral-input :horizontal 1)
+    (let [accepted (:room (sala/apply-room-message joined (input-message :connection-a requests)))
+          ticked (:room (sala/apply-room-message accepted {:type :tick}))]
+      (is (= (assoc mensajes/neutral-input :horizontal 1)
              (get-in ticked [:inputs-by-player :player-1]))
           "a tick consumes intentions exactly like jump, drop, and melee"))))

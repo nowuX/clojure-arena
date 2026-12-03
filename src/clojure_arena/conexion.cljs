@@ -1,5 +1,5 @@
-(ns clojure-arena.transport
-  (:require [clojure-arena.protocol :as protocol]))
+(ns clojure-arena.conexion
+  (:require [clojure-arena.mensajes :as mensajes]))
 
 (defonce connection (atom nil))
 (defonce connection-state (atom {:status :closed}))
@@ -108,11 +108,11 @@
 
 (defn send-input! [input]
   (when-let [socket @connection]
-    (when (and (protocol/player-input? input)
+    (when (and (mensajes/player-input? input)
                (< (.-readyState socket) 2)
                (not (terminal-admission? @connection-state)))
-      (swap! pending-input #(protocol/merge-pending-input
-                             (or % protocol/neutral-input) input))
+      (swap! pending-input #(mensajes/merge-pending-input
+                             (or % mensajes/neutral-input) input))
       (flush-input!))))
 
 (defn stop! []
@@ -129,8 +129,8 @@
 
 (defn- read-server-frame [text]
   (try
-    (let [message (protocol/decode text)]
-      (if (protocol/server-message? message)
+    (let [message (mensajes/decode text)]
+      (if (mensajes/server-message? message)
         {:message message}
         {:error {:kind :invalid-server-message}}))
     (catch :default _

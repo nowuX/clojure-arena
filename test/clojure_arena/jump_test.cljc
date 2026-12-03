@@ -1,5 +1,5 @@
 (ns clojure-arena.jump-test
-  (:require [clojure-arena.collision :as collision]
+  (:require [clojure-arena.colisiones :as colisiones]
             [clojure-arena.fixtures :as fixtures]
             #?(:clj [clojure.test :refer [deftest is]]
                :cljs [cljs.test :refer-macros [deftest is]])))
@@ -15,7 +15,7 @@
     (is (near? -395.5 (get-in result [:players :player-1 :vy])))
     (is (near? 254.1125 (get-in result [:players :player-1 :y])))
     (is (near? 400.55 (get-in result [:players :player-1 :x])))
-    (is (not (collision/grounded? (fixtures/player-of result) platform)))
+    (is (not (colisiones/grounded? (fixtures/player-of result) platform)))
     (is (= 264 (get-in ground-world [:players :player-1 :y])))))
 
 (deftest exhausted-airborne-requests-are-discarded-instead-of-buffered
@@ -26,8 +26,8 @@
         standing (fixtures/step landed {} dt)
         fresh (fixtures/step standing {:jump? true} dt)]
     (is (near? -371 (get-in repeated [:players :player-1 :vy])))
-    (is (collision/grounded? (fixtures/player-of landed) platform))
-    (is (collision/grounded? (fixtures/player-of standing) platform))
+    (is (colisiones/grounded? (fixtures/player-of landed) platform))
+    (is (colisiones/grounded? (fixtures/player-of standing) platform))
     (is (near? -395.5 (get-in fresh [:players :player-1 :vy])))))
 
 (deftest ascending-motion-stops-at-the-underside
@@ -35,7 +35,7 @@
         result (fixtures/step world {} dt)]
     (is (near? 312 (get-in result [:players :player-1 :y])))
     (is (zero? (get-in result [:players :player-1 :vy])))
-    (is (not (collision/grounded? (fixtures/player-of result) platform)))))
+    (is (not (colisiones/grounded? (fixtures/player-of result) platform)))))
 
 (deftest air-launch-spends-one-allowance-and-ground-launch-preserves-it
   (let [first-jump (fixtures/step ground-world {:jump? true} dt)
@@ -54,7 +54,7 @@
     (is (= 1 (get-in departed [:players :player-1 :air-jumps-left]))))
   (doseq [[x y vx vy] [[150 288 1000 0] [400 330 0 -1000] [150 260 1000 400]]]
     (let [player (assoc (fixtures/player-of ground-world) :x x :y y :vx vx :vy vy :air-jumps-left 0)
-          result (collision/collide-platforms player [platform] dt)]
+          result (colisiones/collide-platforms player [platform] dt)]
       (is (zero? (:air-jumps-left result))))))
 
 (deftest air-launch-replaces-ascent-apex-and-descent-velocity
@@ -70,7 +70,7 @@
   (let [ground-jump (fixtures/step ground-world {:jump? true} dt)
         air-jump (fixtures/step ground-jump {:jump? true} dt)
         third (fixtures/step air-jump {:jump? true} dt)
-        landed (first (filter #(collision/grounded? (fixtures/player-of %) platform)
+        landed (first (filter #(colisiones/grounded? (fixtures/player-of %) platform)
                                (take 100 (iterate #(fixtures/step % {} dt) third))))]
     (is (near? -371 (get-in third [:players :player-1 :vy])))
     (is (zero? (get-in third [:players :player-1 :air-jumps-left])))

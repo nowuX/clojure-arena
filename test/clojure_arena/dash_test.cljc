@@ -1,5 +1,5 @@
 (ns clojure-arena.dash-test
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -17,13 +17,13 @@
 (defn- runner
   "An unlocked body standing on y = 100 surfaces."
   [x & {:as overrides}]
-  (merge (assoc (game/make-player "#22d3ee" x 84) :spawn-locked? false)
+  (merge (assoc (mundo/make-player "#22d3ee" x 84) :spawn-locked? false)
          overrides))
 
 (defn- run-ticks
   "Steps once per input map and returns every intermediate world."
   [world inputs]
-  (reductions (fn [world input] (game/step world input dt)) world inputs))
+  (reductions (fn [world input] (mundo/step world input dt)) world inputs))
 
 (defn- dash-input [& {:as extra}]
   {:runner (merge {:dash? true} extra)})
@@ -33,11 +33,11 @@
                           (cons (dash-input) (repeat 9 {})))
         players (mapv #(get-in % [:players :runner]) worlds)]
     (is (= 8 (:dash-ticks-left (nth players 1))) "the activation tick is dash tick 1 of 8")
-    (is (= game/dash-cooldown (:dash-cooldown-left (nth players 1)))
+    (is (= mundo/dash-cooldown (:dash-cooldown-left (nth players 1)))
         "the cooldown is not decremented on its activation tick")
-    (is (every? game/dashing? (subvec players 1 9)) "ticks 1-8 are dash and immunity ticks")
-    (is (every? game/immune-player? (subvec players 1 9)))
-    (is (not (game/dashing? (nth players 9))) "immunity expires before tick 9 hit evaluation")
+    (is (every? mundo/dashing? (subvec players 1 9)) "ticks 1-8 are dash and immunity ticks")
+    (is (every? mundo/immune-player? (subvec players 1 9)))
+    (is (not (mundo/dashing? (nth players 9))) "immunity expires before tick 9 hit evaluation")
     (is (close-to? (:x (nth players 8)) 380) "8 ticks at 400 units/s cover exactly 80 px")
     (is (= 1 (:air-jumps-left (nth players 8))))
     (is (close-to? (:y (nth players 8)) 84) "a flat supporting top does not stop dash travel")))
@@ -71,7 +71,7 @@
         locked-tick (nth players 2)]
     (is (:dash-stopped? (nth players 1)))
     (is (close-to? (:x (nth players 1)) 184) "the opposing contact consumes this tick's travel")
-    (is (game/dashing? locked-tick) "an early stop does not shorten immunity")
+    (is (mundo/dashing? locked-tick) "an early stop does not shorten immunity")
     (is (close-to? (:y locked-tick) 84) "jumps stay locked until the original deadline")
     (is (zero? (:melee-strike-id locked-tick)) "attacks stay locked during remaining immunity")
     (is (= :right (:facing locked-tick)) "steering cannot change the locked facing")
@@ -86,11 +86,11 @@
 
 (deftest air-dash-keeps-vertical-motion-and-the-air-jump
   (let [airborne (runner 300 :y -200 :vy 0)
-        dashed (get-in (game/step (scene [floor] {:runner airborne}) (dash-input) dt)
+        dashed (get-in (mundo/step (scene [floor] {:runner airborne}) (dash-input) dt)
                        [:players :runner])
-        plain (get-in (game/step (scene [floor] {:runner airborne}) {} dt)
+        plain (get-in (mundo/step (scene [floor] {:runner airborne}) {} dt)
                       [:players :runner])]
-    (is (game/dashing? dashed))
+    (is (mundo/dashing? dashed))
     (is (= 1 (:air-jumps-left dashed)))
     (is (close-to? (:vy dashed) (:vy plain)) "gravity and vertical velocity are unchanged")
     (is (close-to? (:y dashed) (:y plain)))
@@ -98,7 +98,7 @@
 
 (deftest locomotion-priority-is-drop-then-jump-then-dash
   (let [step-runner (fn [platforms player input]
-                      (get-in (game/step (scene platforms {:runner player}) {:runner input} dt)
+                      (get-in (mundo/step (scene platforms {:runner player}) {:runner input} dt)
                               [:players :runner]))]
     (testing "an eligible drop or jump wins and spends no dash cooldown"
       (let [dropped (step-runner [ledge] (runner 300) {:drop? true :dash? true})
@@ -106,14 +106,14 @@
         (is (= :ledge (:drop-through-platform-id dropped)))
         (is (neg? (:vy jumped)))
         (doseq [player [dropped jumped]]
-          (is (not (game/dashing? player)))
+          (is (not (mundo/dashing? player)))
           (is (zero? (:dash-cooldown-left player))))))
     (testing "a rejected drop or jump does not block an eligible dash"
       (let [solid-drop (step-runner [floor] (runner 300) {:drop? true :dash? true})
             spent-jump (step-runner [floor] (runner 300 :y -200 :air-jumps-left 0)
                                     {:jump? true :dash? true})]
-        (is (game/dashing? solid-drop) "S on a solid platform is not an eligible drop")
-        (is (game/dashing? spent-jump) "W without an air jump is not an eligible jump")))))
+        (is (mundo/dashing? solid-drop) "S on a solid platform is not an eligible drop")
+        (is (mundo/dashing? spent-jump) "W without an air jump is not an eligible jump")))))
 
 (deftest dash-requests-need-an-unlocked-body-and-a-ready-cooldown
   (let [world (scene [floor] {:runner (runner 300)})
@@ -122,11 +122,11 @@
                                         [index (get-in world [:players :runner :dash-ticks-left])]))
                          (keep (fn [[index ticks-left]] (when (= 8 ticks-left) index))))]
     (is (= [1 101] activations) "the 2.5 s cooldown spans exactly 100 ticks")
-    (is (not (game/dashing? (get-in (game/step (scene [floor] {:runner (runner 300 :spawn-locked? true)})
+    (is (not (mundo/dashing? (get-in (mundo/step (scene [floor] {:runner (runner 300 :spawn-locked? true)})
                                                (dash-input) dt)
                                     [:players :runner])))
         "spawn-locked bodies cannot dash")
-    (is (zero? (:melee-strike-id (get-in (game/step world (dash-input :attack? true) dt)
+    (is (zero? (:melee-strike-id (get-in (mundo/step world (dash-input :attack? true) dt)
                                          [:players :runner])))
         "an attack on the activation tick is rejected")))
 
@@ -134,11 +134,11 @@
   (let [pushed (runner 300 :vx 300 :knockback-vx 300)
         worlds (run-ticks (scene [floor] {:runner pushed}) (cons (dash-input) (repeat 8 {})))
         after (get-in (last worlds) [:players :runner])
-        friction-step (* game/horizontal-friction dt)
+        friction-step (* mundo/horizontal-friction dt)
         expected-knockback (- 300 (* 9 friction-step))]
     (is (close-to? (:knockback-vx after) expected-knockback)
         "received X decays normally through the whole dash")
-    (is (close-to? (- (:vx after) (:knockback-vx after)) (- game/horizontal-speed friction-step))
+    (is (close-to? (- (:vx after) (:knockback-vx after)) (- mundo/horizontal-speed friction-step))
         "voluntary X is clamped to 220 before ordinary friction on tick 9")))
 
 (deftest ring-out-clears-an-active-dash

@@ -2,7 +2,7 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is run-tests testing]]
-            [clojure-arena.server :as server]
+            [clojure-arena.servidor :as servidor]
             [org.httpkit.server :as http])
   (:import [java.net URI]
            [java.net.http HttpClient HttpRequest HttpRequest$BodyPublishers
@@ -74,22 +74,22 @@
     (is (= {:status 200
             :headers {"Content-Type" "text/plain; charset=utf-8"}
             :body "ok\n"}
-           (server/routes {:request-method :get :uri "/health"}))))
+           (servidor/routes {:request-method :get :uri "/health"}))))
   (testing "other methods and paths are not routes"
     (doseq [request-map [{:request-method :head :uri "/health"}
                          {:request-method :post :uri "/health"}
                          {:request-method :get :uri "/missing"}]]
-      (is (= 404 (:status (server/routes request-map)))))))
+      (is (= 404 (:status (servidor/routes request-map)))))))
 
 (deftest parse-options-test
   (testing "defaults and valid command-line options"
-    (is (= {:host "127.0.0.1" :port 8082} (server/parse-options [])))
+    (is (= {:host "127.0.0.1" :port 8082} (servidor/parse-options [])))
     (is (= {:host "0.0.0.0" :port 9000}
-           (server/parse-options ["0.0.0.0" "9000"])))
+           (servidor/parse-options ["0.0.0.0" "9000"])))
     (is (= {:host "127.0.0.1" :port 1}
-           (server/parse-options [nil "1"])))
+           (servidor/parse-options [nil "1"])))
     (is (= {:host "127.0.0.1" :port 65535}
-           (server/parse-options ["127.0.0.1" "65535"]))))
+           (servidor/parse-options ["127.0.0.1" "65535"]))))
   (testing "invalid argument counts, hosts, and ports are rejected"
     (doseq [args [["host" "8082" "extra"]
                   ["   " "8082"]
@@ -97,13 +97,13 @@
                   ["host" "0"]
                   ["host" "-1"]
                   ["host" "65536"]]]
-      (is (thrown? Exception (server/parse-options args))
+      (is (thrown? Exception (servidor/parse-options args))
           (str "expected invalid options to fail: " (pr-str args))))))
 
 (deftest make-handler-static-files-test
   (with-temp-public
     (fn [{:keys [public-dir index-bytes js-bytes]}]
-      (let [handler (server/make-handler public-dir)]
+      (let [handler (servidor/make-handler public-dir)]
         (testing "GET serves the index and existing JavaScript file byte-for-byte"
           (let [index-response (handler {:request-method :get :uri "/"})
                 js-response (handler {:request-method :get :uri "/js/main.js"})]
@@ -131,7 +131,7 @@
 (deftest static-files-stay-within-public-root-test
   (with-temp-public
     (fn [{:keys [public-dir]}]
-      (let [handler (server/make-handler public-dir)]
+      (let [handler (servidor/make-handler public-dir)]
         (doseq [path ["/.git/config"
                       "/README.md"
                       "/%2e%2e/README.md"
@@ -144,7 +144,7 @@
 (deftest real-http-and-stop-rebind-test
   (with-temp-public
     (fn [{:keys [public-dir index-bytes js-bytes]}]
-      (let [first-server (server/start! {:host "127.0.0.1"
+      (let [first-server (servidor/start! {:host "127.0.0.1"
                                          :port 0
                                          :public-dir public-dir})
             port (http/server-port first-server)]
@@ -181,9 +181,9 @@
               (is (= 404 (.statusCode (request port "GET" path)))
                   (str "must not serve outside the public root: " path))))
           (finally
-            (server/stop! first-server)))
+            (servidor/stop! first-server)))
         (testing "stop waits for shutdown and the same port can be rebound"
-          (let [second-server (server/start! {:host "127.0.0.1"
+          (let [second-server (servidor/start! {:host "127.0.0.1"
                                               :port port
                                               :public-dir public-dir})]
             (try
@@ -193,8 +193,8 @@
                 (is (= "ok\n" (String. ^bytes (.body health)
                                         StandardCharsets/UTF_8))))
               (finally
-                (server/stop! second-server)
-                (server/stop! second-server)))))))))
+                (servidor/stop! second-server)
+                (servidor/stop! second-server)))))))))
 
 (defn -main [& _]
   (let [namespaces (->> (file-seq (io/file "test/clojure_arena"))

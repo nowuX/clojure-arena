@@ -1,9 +1,9 @@
 (ns clojure-arena.server-session-test
   (:require [clojure.test :refer [deftest is testing]]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room]
-            [clojure-arena.server :as server]
-            [clojure-arena.ticker :as ticker]
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.servidor :as servidor]
+            [clojure-arena.reloj :as reloj]
             [clojure-arena.websocket-test :as ws]
             [org.httpkit.server :as http])
   (:import [java.net.http HttpClient WebSocket]
@@ -58,19 +58,19 @@
 
 (defn- start-runtime! []
   (let [captured (atom nil)
-        original-make-handler server/make-handler
+        original-make-handler servidor/make-handler
         make-handler (fn [public-dir]
                        (let [handler (original-make-handler public-dir)]
                          (reset! captured (meta handler))
                          handler))
-        instance (with-redefs [server/make-handler make-handler
-                               ticker/start! (constantly nil)]
-                   (server/start! {:host (test-host) :port 0}))
+        instance (with-redefs [servidor/make-handler make-handler
+                               reloj/start! (constantly nil)]
+                   (servidor/start! {:host (test-host) :port 0}))
         metadata @captured]
     {:server instance
      :port (http/server-port instance)
-     :room-agent (::server/room-agent metadata)
-     :connections (::server/connections metadata)}))
+     :room-agent (::servidor/room-agent metadata)
+     :connections (::servidor/connections metadata)}))
 
 (defn- connect-with-cookie! [port cookie]
   (let [{:keys [events listener]} (#'ws/new-listener)
@@ -108,11 +108,11 @@
   (await-room! room-agent))
 
 (defn- tick-room! [room-agent]
-  (room/enqueue-room-message! room-agent {:type :tick})
+  (sala/enqueue-room-message! room-agent {:type :tick})
   (await-room! room-agent))
 
 (defn- waiting-spawn-player [color]
-  (assoc (room/make-spawn-player color) :lifecycle :waiting :stocks 0))
+  (assoc (sala/make-spawn-player color) :lifecycle :waiting :stocks 0))
 
 (deftest reload-creates-a-fresh-player-session-with-the-same-cookie-test
   (let [{:keys [server port room-agent connections]} (start-runtime!)
@@ -123,7 +123,7 @@
             old-id (get-in old [:identity :player-id])
             old-color (get-in old [:identity :color])
             old-token (member-token (room-state room-agent) old-id)
-            old-input (assoc protocol/neutral-input :horizontal 1 :jump? true :drop? true :attack? true)
+            old-input (assoc mensajes/neutral-input :horizontal 1 :jump? true :drop? true :attack? true)
             old-player-changes {:x 295 :y 264 :vx -135 :vy 65
                                 :knockback-vx 180 :knockback-vy -90
                                 :facing :left :spawn-locked? false :air-jumps-left 0
@@ -140,7 +140,7 @@
                 (update-in envelope [:room :world :players old-id]
                            merge old-player-changes)))
         (await-room! room-agent)
-        (is (= (assoc protocol/neutral-input :horizontal 1)
+        (is (= (assoc mensajes/neutral-input :horizontal 1)
                (get-in (room-state room-agent) [:inputs-by-player old-id]))
             "a waiting session retains direction and drops one-shot actions")
         (is (= old-player-changes
@@ -174,7 +174,7 @@
             (is (= (waiting-spawn-player old-color)
                    (get-in (room-state room-agent) [:world :players new-id]))
                 "reload should build a fresh waiting player, not restore old state")
-            (is (= protocol/neutral-input
+            (is (= mensajes/neutral-input
                    (get-in (room-state room-agent) [:inputs-by-player new-id]))
                 "held and pending inputs should not cross session boundaries")
 
@@ -189,7 +189,7 @@
               (is (= 0 (:stocks first-tick-player)))))))
       (finally
         (abort-clients! clients)
-        (server/stop! server)))))
+        (servidor/stop! server)))))
 
 (deftest same-cookie-tabs-remain-distinct-and-respect-room-capacity-test
   (let [{:keys [server port room-agent]} (start-runtime!)
@@ -248,16 +248,16 @@
               (#'ws/expect-reply! (:websocket old) (:events old)
                                   "{:type :ping}" {:type :pong})
               (send-input! room-agent old
-                           (assoc protocol/neutral-input :horizontal -1 :attack? true))
-              (is (= (assoc protocol/neutral-input :horizontal -1)
+                           (assoc mensajes/neutral-input :horizontal -1 :attack? true))
+              (is (= (assoc mensajes/neutral-input :horizontal -1)
                      (get-in (room-state room-agent) [:inputs-by-player old-id])))
-              (is (= protocol/neutral-input
+              (is (= mensajes/neutral-input
                      (get-in (room-state room-agent)
                              [:inputs-by-player replacement-id]))
                   "the old live tab must not control the replacement")
 
               ;; Simulate the old token's queued leave arriving after the retry.
-              (room/enqueue-room-message! room-agent
+              (sala/enqueue-room-message! room-agent
                                           {:type :leave :connection-token old-token})
               (is (await-room-state!
                    room-agent
@@ -266,27 +266,27 @@
 
               ;; The old channel can still deliver a delayed frame before its close callback.
               (send-input! room-agent old
-                           (assoc protocol/neutral-input :horizontal 1 :jump? true :drop? true :attack? true))
-              (is (= protocol/neutral-input
+                           (assoc mensajes/neutral-input :horizontal 1 :jump? true :drop? true :attack? true))
+              (is (= mensajes/neutral-input
                      (get-in (room-state room-agent)
                              [:inputs-by-player replacement-id])))
 
               ;; Its eventual real close, plus any later stale room messages, are idempotent.
               (#'ws/close-websocket! (:websocket old) (:events old))
               (await-room! room-agent)
-              (room/enqueue-room-message! room-agent
+              (sala/enqueue-room-message! room-agent
                                           {:type :input
                                            :connection-token old-token
-                                           :input (assoc protocol/neutral-input :horizontal -1 :attack? true)})
-              (room/enqueue-room-message! room-agent
+                                           :input (assoc mensajes/neutral-input :horizontal -1 :attack? true)})
+              (sala/enqueue-room-message! room-agent
                                           {:type :leave :connection-token old-token})
               (await-room! room-agent)
               (is (contains? (:members (room-state room-agent)) replacement-token)
                   "late old-token cleanup must leave the replacement admitted")
-              (is (= protocol/neutral-input
+              (is (= mensajes/neutral-input
                      (get-in (room-state room-agent)
                              [:inputs-by-player replacement-id]))
                   "late old-token input must not mutate the replacement")))))
       (finally
         (abort-clients! clients)
-        (server/stop! server)))))
+        (servidor/stop! server)))))

@@ -1,8 +1,8 @@
 (ns clojure-arena.room-lifecycle-test
   (:require [clojure.test :refer [deftest is]]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room]
-            [clojure-arena.snapshot :as snapshot])
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.esquema :as esquema])
   (:import [java.util.concurrent CountDownLatch TimeUnit]))
 
 (defn- await-agent! [room-agent]
@@ -26,7 +26,7 @@
                                    (try
                                      (when-not (.await start 2 TimeUnit/SECONDS)
                                        (throw (ex-info "start latch timed out" {})))
-                                     (room/enqueue-room-message! room-agent message)
+                                     (sala/enqueue-room-message! room-agent message)
                                      (catch Throwable error
                                        (swap! failures conj error))
                                      (finally
@@ -50,10 +50,10 @@
 
 (deftest concurrent-owned-input-tick-leave-and-rejoin-preserve-room-invariants-test
   (let [deliveries (atom [])
-        room-agent (room/make-room #(swap! deliveries conj %))]
+        room-agent (sala/make-room #(swap! deliveries conj %))]
     (try
       (doseq [connection-token [:old-session :steady-session]]
-        (room/enqueue-room-message! room-agent
+        (sala/enqueue-room-message! room-agent
                                     {:type :join
                                      :connection-token connection-token}))
       (await-agent! room-agent)
@@ -61,10 +61,10 @@
        room-agent
        [{:type :input
          :connection-token :old-session
-         :input (assoc protocol/neutral-input :horizontal 1 :jump? true :attack? true)}
+         :input (assoc mensajes/neutral-input :horizontal 1 :jump? true :attack? true)}
         {:type :input
          :connection-token :steady-session
-         :input (assoc protocol/neutral-input :horizontal -1 :drop? true)}
+         :input (assoc mensajes/neutral-input :horizontal -1 :drop? true)}
         {:type :tick}
         {:type :leave :connection-token :old-session}
         {:type :join :connection-token :new-session}])
@@ -93,7 +93,7 @@
             "the new token uses the freed color or the next free color")
         (is (= 2 (count (set (map :color (vals (:members final-room))))))
             "concurrent admission must not assign one color twice")
-        (is (= protocol/neutral-input
+        (is (= mensajes/neutral-input
                (get-in final-room [:inputs-by-player :player-3]))
             "a replacement token receives fresh neutral input")
         (is (= -1 (get-in final-room [:inputs-by-player :player-2 :horizontal]))
@@ -108,24 +108,24 @@
         (await-for 3000 room-agent)))))
 
 (deftest concurrent-finish-reset-and-start-boundaries-retain-one-consistent-world
-  (let [room-agent (room/make-room (fn [_] nil))
+  (let [room-agent (sala/make-room (fn [_] nil))
         commits (atom [])
         watch-key ::match-boundaries
-        input (assoc protocol/neutral-input :horizontal 1 :jump? true :drop? true :attack? true)
+        input (assoc mensajes/neutral-input :horizontal 1 :jump? true :drop? true :attack? true)
         seed! (fn [path value]
                 (send room-agent (fn [envelope] (-> envelope (assoc :effects []) (assoc-in path value))))
                 (await-agent! room-agent))]
     (try
       (doseq [token [:a :b]]
-        (room/enqueue-room-message! room-agent {:type :join :connection-token token}))
-      (dotimes [_ 120] (room/enqueue-room-message! room-agent {:type :tick}))
+        (sala/enqueue-room-message! room-agent {:type :join :connection-token token}))
+      (dotimes [_ 120] (sala/enqueue-room-message! room-agent {:type :tick}))
       (await-agent! room-agent)
       (seed! [:room :world :match :time-seconds-left] 0.025)
       (add-watch room-agent watch-key (fn [_ _ _ next-state] (swap! commits conj (:room next-state))))
       (enqueue-concurrently! room-agent [{:type :tick} {:type :input :connection-token :a :input input}])
       (is (= :finished (get-in @room-agent [:room :world :match :phase])))
       (is (= 5 (get-in @room-agent [:room :world :match :intermission-seconds-left])))
-      (is (= (assoc protocol/neutral-input :horizontal 1) (get-in @room-agent [:room :inputs-by-player :player-1])))
+      (is (= (assoc mensajes/neutral-input :horizontal 1) (get-in @room-agent [:room :inputs-by-player :player-1])))
       (seed! [:room :world :match :intermission-seconds-left] 0.025)
       (enqueue-concurrently! room-agent [{:type :tick} {:type :join :connection-token :c}
                                          {:type :leave :connection-token :a}])
@@ -134,7 +134,7 @@
         (is (= :countdown (get-in state [:world :match :phase])))
         (is (= 3 (get-in state [:world :match :countdown-seconds-left])))
         (is (empty? (get-in state [:world :match :contenders]))))
-      (room/enqueue-room-message! room-agent {:type :join :connection-token :e})
+      (sala/enqueue-room-message! room-agent {:type :join :connection-token :e})
       (await-agent! room-agent)
       (seed! [:room :world :match :countdown-seconds-left] 0.025)
       (enqueue-concurrently! room-agent [{:type :tick} {:type :join :connection-token :d}
@@ -151,5 +151,5 @@
         (is (= (set (map :player-id (vals (:members state))))
                (set (keys (get-in state [:world :players])))
                (set (keys (:inputs-by-player state)))))
-        (is (snapshot/snapshot-message? {:type :snapshot :tick (:tick state) :world (:world state)})))
+        (is (esquema/snapshot-message? {:type :snapshot :tick (:tick state) :world (:world state)})))
       (finally (remove-watch room-agent watch-key) (await-for 3000 room-agent)))))

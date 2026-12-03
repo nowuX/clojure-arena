@@ -1,6 +1,6 @@
 # Simulación
 
-La física del juego se implementa con funciones puras en `src/clojure_arena/game.cljc`, `src/clojure_arena/collision.cljc` y `src/clojure_arena/ledge.cljc`, compartidas entre cliente y servidor. La simulación avanza en pasos fijos de `dt = 0.025` s (40 Hz) mediante `step` (y `step-player` para un jugador aislado), sin depender de teclado, reloj ni Canvas (véase [Arquitectura](arquitectura.md)).
+La física del juego se implementa con funciones puras en `src/clojure_arena/mundo.cljc`, `src/clojure_arena/colisiones.cljc` y `src/clojure_arena/bordes.cljc`, compartidas entre cliente y servidor. La simulación avanza en pasos fijos de `dt = 0.025` s (40 Hz) mediante `step` (y `step-player` para un jugador aislado), sin depender de teclado, reloj ni Canvas (véase [Arquitectura](arquitectura.md)).
 
 ## Arena, cuerpos y constantes
 
@@ -22,14 +22,14 @@ En cada tick se acepta como máximo una acción de locomoción (borde, bajar a t
 - **Desplazamiento y gravedad**: moverse a izquierda o derecha actualiza `:facing` y acelera hacia ±220 unidades/s; sin entrada, la fricción frena hacia cero. El impulso recibido decae por separado en cada tick con esa misma fricción. La gravedad suma `980 * dt` a `vy`.
 - **Salto y bajar a través**: `W` salta desde una plataforma o consume el único salto aéreo (`:air-jumps-left`, recuperado al aterrizar). Pulsar `S` sobre una semisólida (sin bloqueo inicial) guarda `:drop-through-platform-id` para atravesarla; la excepción se limpia al pasar debajo o volver arriba.
 - **Dash**: con `Shift` (sin bloqueo inicial ni enfriamiento) el jugador avanza a 400 unidades/s en su orientación durante 8 ticks, bloqueando otras acciones de movimiento y ataques sin alterar gravedad ni saltos aéreos. Chocar contra una superficie sólida opuesta detiene el avance del Dash pero conserva su duración y la inmunidad; en el primer tick tras terminar el Dash, la velocidad voluntaria se acota a 220 unidades/s.
-- **Colisiones por barrido**: `collision/collide-platforms` (y `collision/collide-platforms-with-segments`) resuelve hasta 4 contactos por tick contra las plataformas. La plataforma sólida bloquea por todas sus caras y esquinas; las semisólidas solo detienen trayectorias descendentes sobre la parte superior y sus esquinas superiores.
+- **Colisiones por barrido**: `colisiones/collide-platforms` (y `colisiones/collide-platforms-with-segments`) resuelve hasta 4 contactos por tick contra las plataformas. La plataforma sólida bloquea por todas sus caras y esquinas; las semisólidas solo detienen trayectorias descendentes sobre la parte superior y sus esquinas superiores.
 
 ## Borde de la plataforma principal
 
-`ledge.cljc` permite colgarse de las dos esquinas superiores de `:main` (no de semisólidas). Si un jugador activo está sin bloqueo inicial, Dash, preparación de Nova ni bajada activa, no asciende (`vy >= 0`), tiene `:ledge-grab-available? true` y no mantiene la dirección hacia afuera, `ledge/sweep-capture` lo ancla al entrar a 32 px o menos de la esquina por fuera del lateral y a su altura o por debajo, y suspende la gravedad hasta 40 ticks.
+`bordes.cljc` permite colgarse de las dos esquinas superiores de `:main` (no de semisólidas). Si un jugador activo está sin bloqueo inicial, Dash, preparación de Nova ni bajada activa, no asciende (`vy >= 0`), tiene `:ledge-grab-available? true` y no mantiene la dirección hacia afuera, `bordes/sweep-capture` lo ancla al entrar a 32 px o menos de la esquina por fuera del lateral y a su altura o por debajo, y suspende la gravedad hasta 40 ticks.
 
 - **Soltarse**: pulsar `S`, mantener la dirección hacia afuera o agotar los 40 ticks libera al jugador y reanuda la física normal.
-- **Subir**: pulsar `W` inicia una subida de 8 ticks en dos etapas si `ledge/climb-path-clear?` confirma que no hay sólidos en el camino (puede cancelarse con `S` o manteniendo la dirección hacia afuera). Completarla equivale a aterrizar y restaura el salto aéreo y el agarre; el agarre también se restaura al aterrizar, reaparecer o caer fuera de límites.
+- **Subir**: pulsar `W` inicia una subida de 8 ticks en dos etapas si `bordes/climb-path-clear?` confirma que no hay sólidos en el camino (puede cancelarse con `S` o manteniendo la dirección hacia afuera). Completarla equivale a aterrizar y restaura el salto aéreo y el agarre; el agarre también se restaura al aterrizar, reaparecer o caer fuera de límites.
 
 ## Límites, caídas y reaparición
 

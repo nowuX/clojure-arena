@@ -1,9 +1,9 @@
-(ns clojure-arena.snapshot
-  (:require [clojure-arena.combat :as combat]
-            [clojure-arena.game :as game]
-            [clojure-arena.ledge :as ledge]
-            [clojure-arena.match :as match]
-            [clojure-arena.projectile :as projectile]))
+(ns clojure-arena.esquema
+  (:require [clojure-arena.combate :as combate]
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.bordes :as bordes]
+            [clojure-arena.partida :as partida]
+            [clojure-arena.granadas :as granadas]))
 
 (def safe-integer-maximum 9007199254740991)
 
@@ -87,9 +87,9 @@
   (let [ticks-left (:dash-ticks-left player)
         cooldown (:dash-cooldown-left player)]
     (and (safe-nonnegative-integer? ticks-left)
-         (<= ticks-left game/dash-ticks)
+         (<= ticks-left mundo/dash-ticks)
          (finite-number? cooldown)
-         (<= 0 cooldown game/dash-cooldown)
+         (<= 0 cooldown mundo/dash-cooldown)
          (boolean? (:dash-stopped? player))
          (or (zero? ticks-left) (= :active (:lifecycle player)))
          (or (pos? ticks-left) (not (:dash-stopped? player))))))
@@ -99,9 +99,9 @@
         cooldown (:antiknockback-cooldown-left player)
         buffered? (:antiknockback-buffered? player)]
     (and (finite-number? seconds-left)
-         (<= 0 seconds-left game/antiknockback-duration)
+         (<= 0 seconds-left mundo/antiknockback-duration)
          (finite-number? cooldown)
-         (<= 0 cooldown game/antiknockback-cooldown)
+         (<= 0 cooldown mundo/antiknockback-cooldown)
          (boolean? buffered?)
          (or (zero? seconds-left) (= :active (:lifecycle player)))
          (or (not buffered?) (pos? (:dash-ticks-left player 0))))))
@@ -110,23 +110,23 @@
   (let [cooldown (:recover-cooldown-left player)
         buffered? (:recover-buffered? player)]
     (and (finite-number? cooldown)
-         (<= 0 cooldown game/recover-cooldown)
+         (<= 0 cooldown mundo/recover-cooldown)
          (boolean? buffered?)
          (or (not buffered?) (pos? (:dash-ticks-left player 0))))))
 
 (defn- grenade-state? [player]
   (let [cooldown (:grenade-cooldown-left player)]
     (and (finite-number? cooldown)
-         (<= 0 cooldown projectile/grenade-cooldown))))
+         (<= 0 cooldown granadas/grenade-cooldown))))
 
 (defn- nova-state? [player]
   (let [charge (:nova-charge player)
         windup (:nova-windup-ticks-left player)]
     (and (finite-number? charge)
-         (<= 0 charge combat/nova-charge-max)
+         (<= 0 charge combate/nova-charge-max)
          (or (zero? charge) (not= :waiting (:lifecycle player)))
          (safe-nonnegative-integer? windup)
-         (<= windup game/nova-windup-ticks)
+         (<= windup mundo/nova-windup-ticks)
          (or (zero? windup) (= :active (:lifecycle player))))))
 
 (defn- ledge-state? [player]
@@ -136,9 +136,9 @@
         grab-available? (:ledge-grab-available? player)]
     (and (contains? #{nil :left :right} side)
          (safe-nonnegative-integer? hang-ticks)
-         (<= hang-ticks ledge/hang-ticks)
+         (<= hang-ticks bordes/hang-ticks)
          (safe-nonnegative-integer? climb-ticks)
-         (<= climb-ticks ledge/climb-total-ticks)
+         (<= climb-ticks bordes/climb-total-ticks)
          (boolean? grab-available?)
          (if (some? side)
            (and (= :active (:lifecycle player))
@@ -229,7 +229,7 @@
          (let [captured (into {} (map (fn [standing]
                                        [(:player-id standing) (dissoc standing :player-id)]))
                               standings)]
-           (= result (match/result-for captured time-seconds-left))))))
+           (= result (partida/result-for captured time-seconds-left))))))
 
 (defn- match-state? [match-state players]
   (let [{:keys [id phase countdown-seconds-left time-seconds-left
@@ -243,9 +243,9 @@
          (finite-number? countdown-seconds-left)
          (<= 0 countdown-seconds-left 3)
          (finite-number? time-seconds-left)
-         (<= 0 time-seconds-left match/duration)
+         (<= 0 time-seconds-left partida/duration)
          (finite-number? intermission-seconds-left)
-         (<= 0 intermission-seconds-left match/intermission-duration)
+         (<= 0 intermission-seconds-left partida/intermission-duration)
          (safe-nonnegative-integer? simulation-tick)
          (if (= :finished phase)
            (pos? intermission-seconds-left)
@@ -303,10 +303,10 @@
          (not (:forfeited? contender))
          (every? finite-number? (map projectile [:x :y :vx :vy]))
          (finite-number? (:radius projectile))
-         (== projectile/grenade-radius (:radius projectile))
+         (== granadas/grenade-radius (:radius projectile))
          (finite-number? life)
          (pos? life)
-         (<= life projectile/grenade-lifetime))))
+         (<= life granadas/grenade-lifetime))))
 
 (defn snapshot-message? [message]
   (and (map? message)

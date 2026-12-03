@@ -1,10 +1,10 @@
 (ns clojure-arena.server-snapshot-test
   (:require [clojure.test :refer [deftest is]]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room]
-            [clojure-arena.server :as server]
-            [clojure-arena.snapshot :as snapshot]
-            [clojure-arena.ticker :as ticker]
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.servidor :as servidor]
+            [clojure-arena.esquema :as esquema]
+            [clojure-arena.reloj :as reloj]
             [clojure-arena.websocket-test :as ws]
             [org.httpkit.server :as http])
   (:import [java.util.concurrent CountDownLatch LinkedBlockingQueue TimeUnit]))
@@ -20,8 +20,8 @@
                                          TimeUnit/NANOSECONDS)]
         (when-not (= :text kind)
           (throw (ex-info "Expected a snapshot before the deadline" {:event event})))
-        (let [message (protocol/decode text)]
-          (is (protocol/server-message? message))
+        (let [message (mensajes/decode text)]
+          (is (mensajes/server-message? message))
           (if (and (= :snapshot (:type message)) (predicate message))
             message
             (recur)))))))
@@ -33,7 +33,7 @@
     (assoc connection :identity (#'ws/await-identity! events))))
 
 (defn- waiting-spawn-player [color]
-  (assoc (room/make-spawn-player color) :lifecycle :waiting :stocks 0))
+  (assoc (sala/make-spawn-player color) :lifecycle :waiting :stocks 0))
 
 (defn- await-room! [room-agent]
   (is (await-for 2000 room-agent))
@@ -41,7 +41,7 @@
 
 (defn- enqueue-ticks! [room-agent tick-count]
   (dotimes [_ tick-count]
-    (room/enqueue-room-message! room-agent {:type :tick}))
+    (sala/enqueue-room-message! room-agent {:type :tick}))
   (await-room! room-agent))
 
 (defn- snapshots-at! [connections tick]
@@ -50,16 +50,16 @@
 
 (deftest two-and-four-real-clients-receive-the-same-committed-world
   (let [captured (atom nil)
-        instance (with-redefs [ticker/start! (fn [room-agent]
+        instance (with-redefs [reloj/start! (fn [room-agent]
                                                (reset! captured room-agent)
                                                nil)]
-                   (server/start! {:host (host) :port 0}))
+                   (servidor/start! {:host (host) :port 0}))
         room-agent @captured
         port (http/server-port instance)
         connections (atom [])]
     (try
       (let [first-two (mapv (fn [_] (connect! connections port)) (range 2))]
-        (room/enqueue-room-message! room-agent {:type :tick})
+        (sala/enqueue-room-message! room-agent {:type :tick})
         (await-room! room-agent)
         (let [messages (snapshots-at! first-two 1)]
           (is (apply = messages))
@@ -76,7 +76,7 @@
           (await-room! room-agent)
           (is (= before-rejection (:room @room-agent))
               "rejection and close preserve every admitted player, input, color, and ID counter")
-          (room/enqueue-room-message! room-agent {:type :tick})
+          (sala/enqueue-room-message! room-agent {:type :tick})
           (await-room! room-agent)
           (let [messages (snapshots-at! accepted 2)]
             (is (apply = messages))
@@ -101,11 +101,11 @@
                               (false? (:spawn-locked? %)))
                         (vals (:players world)))))
           (let [{:keys [websocket events]} (first accepted)
-                input (assoc protocol/neutral-input :type :input :attack? true)]
+                input (assoc mensajes/neutral-input :type :input :attack? true)]
             (#'ws/send-text! websocket (pr-str input) true)
             (#'ws/expect-reply! websocket events "{:type :ping}" {:type :pong})
             (await-room! room-agent)
-            (room/enqueue-room-message! room-agent {:type :tick})
+            (sala/enqueue-room-message! room-agent {:type :tick})
             (await-room! room-agent)
             (let [messages (snapshots-at! accepted 241)]
               (is (apply = messages))
@@ -113,10 +113,10 @@
                                  [:world :players :player-2 :accumulated-percentage])))
               (is (= 1 (get-in (first messages)
                                 [:world :players :player-1 :melee-strike-id])))
-              (is (every? snapshot/snapshot-message? messages))))))
+              (is (every? esquema/snapshot-message? messages))))))
       (finally
         (doseq [{:keys [websocket]} @connections] (#'ws/abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest delayed-socket-publication-does-not-stall-or-relabel-the-room
   (let [entered (CountDownLatch. 1)
@@ -124,9 +124,9 @@
         progressed (CountDownLatch. 1)
         first-effect (atom nil)
         handle (atom nil)
-        original-broadcast server/broadcast-world!
-        original-ticker ticker/start!]
-    (with-redefs [ticker/start! (fn [room-agent]
+        original-broadcast servidor/broadcast-world!
+        original-ticker reloj/start!]
+    (with-redefs [reloj/start! (fn [room-agent]
                                  (add-watch room-agent ::progress
                                             (fn [_ _ _ state]
                                               (when (>= (get-in state [:room :tick]) 20)
@@ -134,14 +134,14 @@
                                  (let [ticker (original-ticker room-agent)]
                                    (reset! handle ticker)
                                    ticker))
-                  server/broadcast-world!
+                  servidor/broadcast-world!
                   (fn [connections effect]
                     (when (compare-and-set! first-effect nil effect)
                       (.countDown entered)
                       (when-not (.await release 3 TimeUnit/SECONDS)
                         (throw (ex-info "Blocked socket publication timed out" {}))))
                     (original-broadcast connections effect))]
-      (let [instance (server/start! {:host (host) :port 0})
+      (let [instance (servidor/start! {:host (host) :port 0})
             port (http/server-port instance)
             connections (atom [])]
         (try
@@ -151,7 +151,7 @@
                   room-agent (:room-agent @handle)]
               (is (.await progressed 3 TimeUnit/SECONDS)
                   "room ticks and new admissions must continue while delivery is blocked")
-              (ticker/stop! @handle)
+              (reloj/stop! @handle)
               (let [committed (:room @room-agent)]
                 (is (>= (:tick committed) 20))
                 (is (= 2 (count (:members committed))))
@@ -167,26 +167,26 @@
             (doseq [{:keys [websocket]} @connections] (#'ws/abort-websocket! websocket))
             (when-let [agent (:room-agent @handle)]
               (remove-watch agent ::progress))
-            (server/stop! instance)))))))
+            (servidor/stop! instance)))))))
 
 (deftest broadcast-uses-only-captured-recipients-and-one-encoded-world
   (let [sent (atom [])
         connections (atom {:first :channel-a :closed nil :second :channel-b
                            :later :not-a-recipient})
-        message {:type :snapshot :tick 9 :world (:world room/initial-room)}
+        message {:type :snapshot :tick 9 :world (:world sala/initial-room)}
         effect {:connection-tokens [:first :closed :second] :message message}]
     (with-redefs [http/send! (fn [channel text] (swap! sent conj [channel text]))]
-      (server/broadcast-world! connections effect))
+      (servidor/broadcast-world! connections effect))
     (is (= [:channel-a :channel-b] (mapv first @sent)))
     (is (identical? (second (first @sent)) (second (second @sent))))
-    (is (= message (protocol/decode (second (first @sent)))))))
+    (is (= message (mensajes/decode (second (first @sent)))))))
 
 (deftest a-fresh-connection-is-admitted-once-a-slot-is-available
   (let [captured (atom nil)
-        instance (with-redefs [ticker/start! (fn [room-agent]
+        instance (with-redefs [reloj/start! (fn [room-agent]
                                                (reset! captured room-agent)
                                                nil)]
-                   (server/start! {:host (host) :port 0}))
+                   (servidor/start! {:host (host) :port 0}))
         room-agent @captured
         port (http/server-port instance)
         connections (atom [])]
@@ -214,7 +214,7 @@
             (is (= 6 (:next-player-number after)))
             (is (= (waiting-spawn-player :cyan)
                    (get-in after [:world :players :player-5])))
-            (is (= protocol/neutral-input
+            (is (= mensajes/neutral-input
                    (get-in after [:inputs-by-player :player-5])))
             (is (= (get-in available [:world :players])
                    (dissoc (get-in after [:world :players]) :player-5))
@@ -223,14 +223,14 @@
                    (dissoc (:inputs-by-player after) :player-5))))))
       (finally
         (doseq [{:keys [websocket]} @connections] (#'ws/abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest ring-out-remains-a-connected-player-in-all-four-snapshots
   (let [captured (atom nil)
-        instance (with-redefs [ticker/start! (fn [room-agent]
+        instance (with-redefs [reloj/start! (fn [room-agent]
                                                (reset! captured room-agent)
                                                nil)]
-                   (server/start! {:host (host) :port 0}))
+                   (servidor/start! {:host (host) :port 0}))
         room-agent @captured
         port (http/server-port instance)
         connections (atom [])]
@@ -259,7 +259,7 @@
                             (zero? (:protection-seconds-left %)))
                       (vals (:players world)))))
         (#'ws/send-text! websocket
-                        (pr-str (assoc protocol/neutral-input :type :input :horizontal 1))
+                        (pr-str (assoc mensajes/neutral-input :type :input :horizontal 1))
                         true)
         (#'ws/expect-reply! websocket events "{:type :ping}" {:type :pong})
         (await-room! room-agent)
@@ -278,10 +278,10 @@
                  (count (:players world))
                  (count (get-in @room-agent [:room :inputs-by-player]))))
           (#'ws/send-text! websocket
-                          (pr-str (assoc protocol/neutral-input :type :input :horizontal -1 :jump? true :drop? true :attack? true)) true)
+                          (pr-str (assoc mensajes/neutral-input :type :input :horizontal -1 :jump? true :drop? true :attack? true)) true)
           (#'ws/expect-reply! websocket events "{:type :ping}" {:type :pong})
           (await-room! room-agent)
-          (is (= (assoc protocol/neutral-input :horizontal -1)
+          (is (= (assoc mensajes/neutral-input :horizontal -1)
                  (get-in @room-agent [:room :inputs-by-player :player-1])))
           (enqueue-ticks! room-agent 10)
           (let [later (snapshots-at! accepted 430)]
@@ -289,22 +289,22 @@
             (let [waiting (get-in (first later) [:world :players :player-1])
                   ticks-left (long (Math/round
                                     (double (/ (:respawn-seconds-left waiting)
-                                               room/tick-seconds))))
+                                               sala/tick-seconds))))
                   respawn-tick (+ 430 ticks-left)]
               (is (= (dissoc absent :respawn-seconds-left)
                      (dissoc waiting :respawn-seconds-left)))
               (is (< (:respawn-seconds-left waiting) (:respawn-seconds-left absent)))
-              (#'ws/send-text! websocket (pr-str (assoc protocol/neutral-input :type :input)) true)
+              (#'ws/send-text! websocket (pr-str (assoc mensajes/neutral-input :type :input)) true)
               (#'ws/expect-reply! websocket events "{:type :ping}" {:type :pong})
               (await-room! room-agent)
               (enqueue-ticks! room-agent ticks-left)
               (let [returned (snapshots-at! accepted respawn-tick)
                     player (get-in (first returned) [:world :players :player-1])]
                 (is (apply = returned))
-                (is (= (-> (room/make-spawn-player :cyan)
+                (is (= (-> (sala/make-spawn-player :cyan)
                            (assoc :stocks 2 :protection-seconds-left 2))
                        player))
-                (is (every? snapshot/snapshot-message? returned)))
+                (is (every? esquema/snapshot-message? returned)))
               (enqueue-ticks! room-agent 80)
               (let [unprotected (snapshots-at! accepted (+ respawn-tick 80))
                     player (get-in (first unprotected) [:world :players :player-1])]
@@ -321,4 +321,4 @@
           (#'ws/close-websocket! websocket events)))
       (finally
         (doseq [{:keys [websocket]} @connections] (#'ws/abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))

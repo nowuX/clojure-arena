@@ -1,6 +1,6 @@
 (ns clojure-arena.drop-test
-  (:require [clojure-arena.collision :as collision]
-            [clojure-arena.game :as game]
+  (:require [clojure-arena.colisiones :as colisiones]
+            [clojure-arena.mundo :as mundo]
             [clojure-arena.fixtures :as fixtures]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
@@ -13,11 +13,11 @@
    :width 100
    :height 8})
 
-(def player-radius (get-in game/initial-world [:players :player-1 :radius]))
+(def player-radius (get-in mundo/initial-world [:players :player-1 :radius]))
 (def dt 0.025)
 
 (defn player-at [state]
-  (merge (fixtures/player-of game/initial-world)
+  (merge (fixtures/player-of mundo/initial-world)
          {:x 150
           :y (- (:y upper-semisolid) player-radius)
           :vx 0
@@ -39,7 +39,7 @@
   (fixtures/step world inputs dt))
 
 (deftest drop-beats-jump-adds-no-impulse-and-preserves-air-allowance
-  (is (nil? (get-in game/initial-world [:players :player-1 :drop-through-platform-id])))
+  (is (nil? (get-in mundo/initial-world [:players :player-1 :drop-through-platform-id])))
   (doseq [air-jumps-left [0 1]]
     (let [world (scene [upper-semisolid] {:air-jumps-left air-jumps-left})
           dropped (stepped world {:drop? true :jump? true})
@@ -76,7 +76,7 @@
     (is (nil? (get-in corner [:players :player-1 :drop-through-platform-id])))))
 
 (deftest drop-is-available-from-every-semisolid-in-the-initial-scene
-  (let [platforms (:platforms game/initial-world)
+  (let [platforms (:platforms mundo/initial-world)
         semisolids (filter #(= :semisolid (:type %)) platforms)]
     (is (= 3 (count semisolids)))
     (doseq [platform semisolids]
@@ -152,7 +152,7 @@
         above (first (filter #(< (+ (get-in % [:players :player-1 :y]) player-radius)
                                  (:y upper-semisolid))
                              rising-states))
-        landed (first (filter #(collision/grounded? (fixtures/player-of %) upper-semisolid)
+        landed (first (filter #(colisiones/grounded? (fixtures/player-of %) upper-semisolid)
                               rising-states))]
     (is (some? partial))
     (is (= :upper (get-in partial [:players :player-1 :drop-through-platform-id])))

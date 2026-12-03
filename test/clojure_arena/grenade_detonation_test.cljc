@@ -1,8 +1,8 @@
 (ns clojure-arena.grenade-detonation-test
-  (:require [clojure-arena.collision :as collision]
-            [clojure-arena.combat :as combat]
-            [clojure-arena.game :as game]
-            [clojure-arena.projectile :as projectile]
+  (:require [clojure-arena.colisiones :as colisiones]
+            [clojure-arena.combate :as combate]
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.granadas :as granadas]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -14,13 +14,13 @@
   (< (abs (- actual expected)) 1e-6))
 
 (defn- body [x y & {:as overrides}]
-  (merge (assoc (game/make-player "#22d3ee" x y) :spawn-locked? false)
+  (merge (assoc (mundo/make-player "#22d3ee" x y) :spawn-locked? false)
          overrides))
 
 (defn- grenade-at [id owner-id x y vx vy & {:as overrides}]
   (merge {:id id :kind :grenade :owner-id owner-id
           :x x :y y :vx vx :vy vy
-          :radius projectile/grenade-radius :lifetime-seconds-left 1.0}
+          :radius granadas/grenade-radius :lifetime-seconds-left 1.0}
          overrides))
 
 (defn- scene [players & {:keys [platforms blast-bounds projectiles next-event-id]
@@ -38,9 +38,9 @@
   (testing "dash stopped by wall appends a stationary tail and leaks no segments to world"
     (let [wall {:id :wall :type :solid :x 216 :y 0 :width 16 :height 100}
           runner (body 195 84 :facing :right :dash-ticks-left 8)
-          {:keys [player segments]} (collision/collide-platforms-with-segments
+          {:keys [player segments]} (colisiones/collide-platforms-with-segments
                                       (assoc runner :vx 400 :vy 0) [floor wall] dt 1)
-          stepped (game/step (scene {:runner (body 195 84 :facing :right)}
+          stepped (mundo/step (scene {:runner (body 195 84 :facing :right)}
                                     :platforms [floor wall])
                              {:runner {:dash? true}} dt)]
       (is (:dash-stopped? player))
@@ -55,7 +55,7 @@
   (testing "edge departure splits horizontal support from vertical gravity fall"
     (let [short-floor {:id :short :type :solid :x 0 :y 100 :width 100 :height 16}
           walker (body 99 84 :vx 200 :vy 0)
-          {:keys [segments]} (collision/collide-platforms-with-segments walker [short-floor] dt)]
+          {:keys [segments]} (colisiones/collide-platforms-with-segments walker [short-floor] dt)]
       (is (= 2 (count segments)))
       (is (close-to? 0.2 (:t1 (first segments))))
       (is (close-to? 100 (:x1 (first segments))))
@@ -65,7 +65,7 @@
       (is (> (:y1 (second segments)) 84))))
   (testing "landing splits descent from horizontal slide"
     (let [falling (body 100 79 :vx 200 :vy 400)
-          {:keys [player segments]} (collision/collide-platforms-with-segments falling [floor] dt)]
+          {:keys [player segments]} (colisiones/collide-platforms-with-segments falling [floor] dt)]
       (is (close-to? 84 (:y player)))
       (is (= 2 (count segments)))
       (is (close-to? 0.5 (:t1 (first segments))))
@@ -79,7 +79,7 @@
                     :target (body 130 84 :vx -400 :knockback-vx -400)}
                    :platforms []
                    :projectiles [g])
-          after (game/step w {} dt)]
+          after (mundo/step w {} dt)]
       (is (empty? (:projectiles after)) "mid-tick intersection detonates despite non-overlapping endpoints")
       (is (= 35 (get-in after [:players :target :accumulated-percentage])))
       (is (pos? (get-in after [:players :target :knockback-vx])))))
@@ -90,7 +90,7 @@
                     :target (body 112 84 :vx 1200 :knockback-vx 1200)}
                    :platforms [floor wall]
                    :projectiles [g])
-          after (game/step w {} dt)]
+          after (mundo/step w {} dt)]
       ;; Without the wall, target would reach x ~ 141 and escape; wall stops it at x = 114.
       (is (empty? (:projectiles after)))
       (is (= 35 (get-in after [:players :target :accumulated-percentage]))))))
@@ -104,7 +104,7 @@
                      :platforms [floor wall]
                      :blast-bounds tight
                      :projectiles [(grenade-at 1 :owner 396 84 800 -15)])
-            after (game/step w {} dt)]
+            after (mundo/step w {} dt)]
         (is (empty? (:projectiles after)))
         (is (zero? (get-in after [:players :near :accumulated-percentage])))))
     (testing "exact tie with lifetime expiry removes without detonation"
@@ -114,7 +114,7 @@
                      :blast-bounds tight
                      :projectiles [(grenade-at 1 :owner 396 84 800 -15
                                                :lifetime-seconds-left (* 0.5 dt))])
-            after (game/step w {} dt)]
+            after (mundo/step w {} dt)]
         (is (empty? (:projectiles after)))
         (is (zero? (get-in after [:players :near :accumulated-percentage])))))
     (testing "contact strictly before bounds-exit detonates normally"
@@ -123,7 +123,7 @@
                      :platforms [floor wall]
                      :blast-bounds tight
                      :projectiles [(grenade-at 1 :owner 396 84 800 -15)])
-            after (game/step w {} dt)]
+            after (mundo/step w {} dt)]
         (is (empty? (:projectiles after)))
         (is (= 35 (get-in after [:players :near :accumulated-percentage])))))))
 
@@ -139,11 +139,11 @@
           side (scene {:owner (body 100 84) :near (body 220 184)}
                       :platforms [semi]
                       :projectiles [(grenade-at 1 :owner 192 204 600 -15)])]
-      (is (empty? (:projectiles (game/step descending {} dt))))
-      (is (= 35 (get-in (game/step descending {} dt) [:players :near :accumulated-percentage])))
-      (is (= 1 (count (:projectiles (game/step rising {} dt)))))
-      (is (zero? (get-in (game/step rising {} dt) [:players :near :accumulated-percentage])))
-      (is (= 1 (count (:projectiles (game/step side {} dt)))))))
+      (is (empty? (:projectiles (mundo/step descending {} dt))))
+      (is (= 35 (get-in (mundo/step descending {} dt) [:players :near :accumulated-percentage])))
+      (is (= 1 (count (:projectiles (mundo/step rising {} dt)))))
+      (is (zero? (get-in (mundo/step rising {} dt) [:players :near :accumulated-percentage])))
+      (is (= 1 (count (:projectiles (mundo/step side {} dt)))))))
   (testing "solid platforms do not occlude blast radius and grenades do not chain-detonate"
     (let [wall {:id :wall :type :solid :x 250 :y 0 :width 16 :height 200}
           w (scene {:owner (body 100 84)
@@ -152,7 +152,7 @@
                    :platforms [floor wall]
                    :projectiles [(grenade-at 1 :owner 232 84 600 -15)
                                  (grenade-at 2 :owner2 238 84 0 -15)])
-          after (game/step w {} dt)]
+          after (mundo/step w {} dt)]
       (is (= 1 (count (:projectiles after))) "grenade 1 passes grenade 2 and detonates on wall")
       (is (= 2 (get-in after [:projectiles 0 :id])))
       (is (= 35 (get-in after [:players :target :accumulated-percentage]))))))
@@ -166,8 +166,8 @@
                                 :dasher (body 200 84 :facing :left :dash-ticks-left 4)
                                 :bystander (body 260 84)}
                                :projectiles [(grenade-at 1 :owner 170 84 400 -15)])
-        after-shield (game/step shielded-trigger {} dt)
-        after-dash (game/step dashing-trigger {} dt)]
+        after-shield (mundo/step shielded-trigger {} dt)
+        after-dash (mundo/step dashing-trigger {} dt)]
     (is (empty? (:projectiles after-shield)))
     (is (zero? (get-in after-shield [:players :shielded :accumulated-percentage])))
     (is (zero? (get-in after-shield [:players :shielded :knockback-vx])))
@@ -183,7 +183,7 @@
                    :blast-bounds edge
                    :platforms []
                    :projectiles [(grenade-at 1 :owner 280 84 -400 -15)])
-          after (game/step w {} dt)]
+          after (mundo/step w {} dt)]
       (is (= 1 (count (:projectiles after))))
       (is (= :respawning (get-in after [:players :exiting :lifecycle]))))))
 
@@ -191,13 +191,13 @@
   (testing "radial upward-bias angles and d = 0 fallback without division by zero"
     (let [center {:x 200 :y 200}
           cfg {:radius 100 :base-impulse 300 :percentage-scale 4}
-          spec-right (combat/radial-impulse-spec center {:x 250 :y 200} :right cfg)
-          spec-left (combat/radial-impulse-spec center {:x 150 :y 200} :right cfg)
-          spec-above (combat/radial-impulse-spec center {:x 200 :y 150} :right cfg)
-          spec-below (combat/radial-impulse-spec center {:x 200 :y 260} :right cfg)
-          spec-zero-r (combat/radial-impulse-spec center {:x 200 :y 200} :right cfg)
-          spec-zero-l (combat/radial-impulse-spec center {:x 200 :y 200} :left cfg)
-          norm-right (combat/sqrt (+ 1 (* 0.35 0.35)))]
+          spec-right (combate/radial-impulse-spec center {:x 250 :y 200} :right cfg)
+          spec-left (combate/radial-impulse-spec center {:x 150 :y 200} :right cfg)
+          spec-above (combate/radial-impulse-spec center {:x 200 :y 150} :right cfg)
+          spec-below (combate/radial-impulse-spec center {:x 200 :y 260} :right cfg)
+          spec-zero-r (combate/radial-impulse-spec center {:x 200 :y 200} :right cfg)
+          spec-zero-l (combate/radial-impulse-spec center {:x 200 :y 200} :left cfg)
+          norm-right (combate/sqrt (+ 1 (* 0.35 0.35)))]
       (is (close-to? (/ 1 norm-right) (:dir-x spec-right)))
       (is (close-to? (/ -0.35 norm-right) (:dir-y spec-right)))
       (is (close-to? (/ -1 norm-right) (:dir-x spec-left)))
@@ -221,22 +221,22 @@
                    :platforms []
                    :projectiles [g-center])
           ;; Prevent physical trigger before expiry by testing direct radial-blast-event + resolve-hits,
-          ;; and also test owner exclusion at d = 0 through game/step!
-          owner-only (game/step (scene {:owner (body 200 84 :facing :right)}
+          ;; and also test owner exclusion at d = 0 through mundo/step!
+          owner-only (mundo/step (scene {:owner (body 200 84 :facing :right)}
                                        :platforms [floor]
                                        :projectiles [(grenade-at 1 :owner 200 84 0 -15
                                                                  :lifetime-seconds-left dt)])
                                 {} dt)
-          blast-event (combat/radial-blast-event
+          blast-event (combate/radial-blast-event
                         {:source-id [:grenade 1] :source-kind :grenade :owner-id :owner
                          :center {:x 200 :y 100} :radius 100 :percentage 35
                          :base-impulse 300 :percentage-scale 4}
                         (:players w))
-          resolved (:players (combat/resolve-hits (:players w) [blast-event]))
+          resolved (:players (combate/resolve-hits (:players w) [blast-event]))
           at-zero (:at-zero resolved)
           at-edge (:at-edge resolved)
           outside (:outside resolved)
-          norm-edge (combat/sqrt (+ 1 (* 0.35 0.35)))]
+          norm-edge (combate/sqrt (+ 1 (* 0.35 0.35)))]
       (is (empty? (:projectiles owner-only)))
       (is (zero? (get-in owner-only [:players :owner :accumulated-percentage])))
       (is (zero? (get-in owner-only [:players :owner :knockback-vx])))
@@ -262,17 +262,17 @@
                                   :antiknockback-seconds-left 4
                                   :vx 100 :knockback-vx 100)]]
         inputs {:striker {:attack? true}}
-        forward (game/step (make-world entries) inputs dt)
-        reversed (game/step (make-world (reverse entries)) inputs dt)
+        forward (mundo/step (make-world entries) inputs dt)
+        reversed (mundo/step (make-world (reverse entries)) inputs dt)
         target (get-in forward [:players :target])
         q-target (get-in forward [:players :q-target])
         ;; Grenade hits wall face at (199, 50); target is at (200, 84) -> dx = 1, dy = 34.
         ;; Final P = 20 + 10 + 35 = 65.
         dx 1
         dy 34
-        d (combat/sqrt (+ (* dx dx) (* dy dy)))
+        d (combate/sqrt (+ (* dx dx) (* dy dy)))
         biased-y (- dy (* 0.35 d))
-        length (combat/sqrt (+ (* dx dx) (* biased-y biased-y)))
+        length (combate/sqrt (+ (* dx dx) (* biased-y biased-y)))
         k-melee (+ 200 (* 3 65))
         k-grenade (* (+ 300 (* 4 65)) (- 1 (* 0.4 (/ d 100))))
         expected-dvx (+ (* 0.8 k-melee) (* (/ dx length) k-grenade))
@@ -282,7 +282,7 @@
     (is (close-to? expected-dvx (:knockback-vx target)))
     (is (close-to? expected-dvy (:knockback-vy target)))
     (is (= 65 (:accumulated-percentage q-target)))
-    (is (close-to? (- 100 (* game/horizontal-friction dt)) (:knockback-vx q-target))
+    (is (close-to? (- 100 (* mundo/horizontal-friction dt)) (:knockback-vx q-target))
         "Q suppresses both melee and grenade impulses while preserving damped prior knockback")))
 
 (deftest contact-ties-break-deterministically-across-platforms-and-opponents
@@ -296,8 +296,8 @@
                              :a-opp (body 160 84 :vx 400 :knockback-vx 400)
                              :owner (body 500 84))
                   :platforms [p-right p-left] :projectiles [g])
-        r1 (game/step w1 {} dt)
-        r2 (game/step w2 {} dt)]
+        r1 (mundo/step w1 {} dt)
+        r2 (mundo/step w2 {} dt)]
     (is (= (dissoc r1 :platforms) (dissoc r2 :platforms)))
-    (is (= (projectile/sweep-projectiles [g] #{:owner} {} [p-left p-right] bounds dt)
-           (projectile/sweep-projectiles [g] #{:owner} {} [p-right p-left] bounds dt)))))
+    (is (= (granadas/sweep-projectiles [g] #{:owner} {} [p-left p-right] bounds dt)
+           (granadas/sweep-projectiles [g] #{:owner} {} [p-right p-left] bounds dt)))))

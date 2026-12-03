@@ -1,17 +1,17 @@
-(ns clojure-arena.render
-  (:require [clojure-arena.assets :as assets]
-            [clojure-arena.game :as game]
-            [clojure-arena.ledge :as ledge]
-            [clojure-arena.transport :as transport]))
+(ns clojure-arena.dibujo
+  (:require [clojure-arena.imagenes :as imagenes]
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.bordes :as bordes]
+            [clojure-arena.conexion :as conexion]))
 
 (defn draw-background [canvas]
-  (when-not (assets/draw-stage-background! canvas)
+  (when-not (imagenes/draw-stage-background! canvas)
     (let [context (.getContext canvas "2d")]
       (set! (.-fillStyle context) "#101010")
       (.fillRect context 0 0 (.-width canvas) (.-height canvas)))))
 
 (defn draw-platform [canvas {:keys [x y width height color type] :as platform}]
-  (when-not (assets/draw-platform-sprite! canvas platform)
+  (when-not (imagenes/draw-platform-sprite! canvas platform)
     (let [context (.getContext canvas "2d")]
       (if (= type :semisolid)
         (do
@@ -23,7 +23,7 @@
           (.fillRect context x y width height))))))
 
 (defn draw-player [canvas {:keys [x y radius color facing] :as player}]
-  (when-not (assets/draw-fighter-sprite! canvas player)
+  (when-not (imagenes/draw-fighter-sprite! canvas player)
     (let [context (.getContext canvas "2d")
           previous-fill (.-fillStyle context)
           previous-stroke (.-strokeStyle context)
@@ -38,7 +38,7 @@
         (.arc context (+ x (* radius (if (= facing :left) -0.5 0.5)))
               y 3 0 (* 2 js/Math.PI))
         (.fill context)
-        (when (game/protected-player? player)
+        (when (mundo/protected-player? player)
           (set! (.-strokeStyle context) "#f2f2f2")
           (set! (.-lineWidth context) 2)
           (.beginPath context)
@@ -52,7 +52,7 @@
 (defn draw-dash-cue
   "Draws neutral trailing streaks while dash immunity is active."
   [canvas {:keys [x y radius facing] :as player}]
-  (when (game/dashing? player)
+  (when (mundo/dashing? player)
     (let [context (.getContext canvas "2d")
           previous-stroke (.-strokeStyle context)
           previous-width (.-lineWidth context)
@@ -74,7 +74,7 @@
 (defn draw-antiknockback-cue
   "Draws a neutral dashed ring while Q suppresses new impulses."
   [canvas {:keys [x y radius] :as player}]
-  (when (game/antiknockback-active? player)
+  (when (mundo/antiknockback-active? player)
     (let [context (.getContext canvas "2d")
           previous-stroke (.-strokeStyle context)
           previous-width (.-lineWidth context)
@@ -92,7 +92,7 @@
           (.setLineDash context previous-dash))))))
 
 (defn- drawable-player? [match player-id player]
-  (and (game/active-player? player)
+  (and (mundo/active-player? player)
        (or (nil? match)
            (and (contains? #{:running :finished} (:phase match))
                 (contains? (:contenders match) player-id)
@@ -119,7 +119,7 @@
 (defn draw-projectile
   "Draws grenade artwork when loaded or a neutral projectile circle without altering Canvas state."
   [canvas {:keys [x y radius] :as projectile}]
-  (when-not (assets/draw-grenade-sprite! canvas projectile)
+  (when-not (imagenes/draw-grenade-sprite! canvas projectile)
     (let [context (.getContext canvas "2d")
           previous-fill (.-fillStyle context)
           previous-stroke (.-strokeStyle context)
@@ -145,10 +145,10 @@
       (let [context (.getContext canvas "2d")
             previous-stroke (.-strokeStyle context)
             previous-width (.-lineWidth context)
-            progress (max 0 (min 1 (/ (- (inc game/nova-windup-ticks) ticks-left)
-                                      game/nova-windup-ticks)))
+            progress (max 0 (min 1 (/ (- (inc mundo/nova-windup-ticks) ticks-left)
+                                      mundo/nova-windup-ticks)))
             start-radius (or radius 16)
-            outline-radius (+ start-radius (* (- game/nova-blast-radius start-radius) progress))]
+            outline-radius (+ start-radius (* (- mundo/nova-blast-radius start-radius) progress))]
         (try
           (set! (.-strokeStyle context) "#f2f2f2")
           (set! (.-lineWidth context) 2)
@@ -162,17 +162,17 @@
 (defn draw-ledge-cue
   "Draws a neutral monochrome hang or climb indicator on the main-platform corner and body edge."
   [canvas platforms {:keys [x y radius ledge-side] :as player}]
-  (when (ledge/on-ledge? player)
+  (when (bordes/on-ledge? player)
     (let [context (.getContext canvas "2d")
           previous-stroke (.-strokeStyle context)
           previous-width (.-lineWidth context)
           side-sign (if (= ledge-side :left) 1 -1)
           body-radius (or radius 16)
           edge-x (+ x (* side-sign body-radius))
-          main (ledge/main-platform platforms)
-          corner (ledge/corner-position main ledge-side)
-          dest (when (ledge/climbing? player)
-                 (ledge/climb-destination main ledge-side body-radius))]
+          main (bordes/main-platform platforms)
+          corner (bordes/corner-position main ledge-side)
+          dest (when (bordes/climbing? player)
+                 (bordes/climb-destination main ledge-side body-radius))]
       (try
         (set! (.-strokeStyle context) "#f2f2f2")
         (set! (.-lineWidth context) 2)
@@ -198,7 +198,7 @@
           (set! (.-lineWidth context) previous-width))))))
 
 (defn draw-world [canvas {:keys [platforms players projectiles match]}]
-  (let [controlled-id (transport/controlled-player-id)]
+  (let [controlled-id (conexion/controlled-player-id)]
     (draw-background canvas)
     (doseq [platform platforms] (draw-platform canvas platform))
     (doseq [[player-id player] players

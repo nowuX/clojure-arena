@@ -1,4 +1,4 @@
-(ns clojure-arena.heartbeat
+(ns clojure-arena.latido
   (:import [java.nio ByteBuffer]
            [java.util Arrays]
            [java.util.concurrent Executors ScheduledExecutorService ScheduledFuture

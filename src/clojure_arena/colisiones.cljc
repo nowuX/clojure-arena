@@ -1,4 +1,4 @@
-(ns clojure-arena.collision)
+(ns clojure-arena.colisiones)
 
 (def gravity 980)
 (def contact-epsilon 1e-9)

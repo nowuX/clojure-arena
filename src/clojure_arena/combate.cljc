@@ -1,4 +1,4 @@
-(ns clojure-arena.combat)
+(ns clojure-arena.combate)
 
 (def melee-hit-percentage 10)
 (def melee-knockback-config

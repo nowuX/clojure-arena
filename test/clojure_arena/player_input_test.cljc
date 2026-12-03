@@ -1,5 +1,5 @@
 (ns clojure-arena.player-input-test
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -23,7 +23,7 @@
 (deftest step-player-uses-explicit-input-and-dt-without-mutating-arguments
   (let [before (player 10 20)
         inputs {:horizontal 1}
-        next-player (game/step-player before [] inputs 0.01)]
+        next-player (mundo/step-player before [] inputs 0.01)]
     (is (near? (:x next-player) 10.088))
     (is (near? (:vx next-player) 8.8))
     (is (near? (:y next-player) 20.098))
@@ -37,7 +37,7 @@
                :players {:left (player 100 20)
                          :right (player 200 20)
                          :neutral (player 300 20)}}
-        next-world (game/step world
+        next-world (mundo/step world
                               {:left {:horizontal -1}
                                :right {:horizontal 1}}
                               dt)]
@@ -61,10 +61,10 @@
                       :players (into (array-map) ordered-players)})
         make-inputs (fn [ordered-inputs]
                       (into (array-map) ordered-inputs))
-        forward (game/step (make-world entries)
+        forward (mundo/step (make-world entries)
                            (make-inputs input-entries)
                            dt)
-        reversed (game/step (make-world (reverse entries))
+        reversed (mundo/step (make-world (reverse entries))
                             (make-inputs (reverse input-entries))
                             dt)]
     (is (= (:players forward) (:players reversed)))
@@ -76,7 +76,7 @@
 (deftest a-neutral-input-still-advances-one-physics-step
   (let [world {:platforms []
                :players {:coasting (assoc (player 100 20) :vx 110)}}
-        next-world (game/step world {} dt)
+        next-world (mundo/step world {} dt)
         coasting (get-in next-world [:players :coasting])]
     (is (near? (:x coasting) 102.0625))
     (is (near? (:vx coasting) 82.5))
@@ -88,7 +88,7 @@
   (let [world {:platforms []
                :players {:alpha (player 100 20)
                          :beta (player 200 20)}}
-        next-world (game/step world
+        next-world (mundo/step world
                               {:alpha nil
                                :intruder {:horizontal -1}}
                               dt)]
@@ -106,7 +106,7 @@
                :players {:locked (assoc (player 30 84) :spawn-locked? true)
                          :jumper (player 150 160)
                          :dropper (player 250 84)}}
-        next-world (game/step world
+        next-world (mundo/step world
                               {:locked {:horizontal 1 :jump? true :drop? true}
                                :jumper {:jump? true}
                                :dropper {:drop? true}}
@@ -134,12 +134,12 @@
   (let [world {:platforms [] :label :untouched
                :players {:alpha (player 100 20)}}
         empty-world (assoc world :players {})]
-    (is (= (game/step world {} dt) (game/step world nil dt)))
-    (is (= :untouched (:label (game/step world nil dt))))
-    (is (= empty-world (game/step empty-world {:intruder {:jump? true}} dt)))))
+    (is (= (mundo/step world {} dt) (mundo/step world nil dt)))
+    (is (= :untouched (:label (mundo/step world nil dt))))
+    (is (= empty-world (mundo/step empty-world {:intruder {:jump? true}} dt)))))
 
 (deftest all-local-fixtures-land-and-unlock-independently
-  (let [landed (nth (iterate #(game/step % {} dt) game/initial-world) 40)
+  (let [landed (nth (iterate #(mundo/step % {} dt) mundo/initial-world) 40)
         players (:players landed)]
     (is (= #{:player-1 :player-2 :player-3 :player-4} (set (keys players))))
     (is (every? #(false? (:spawn-locked? %)) (vals players)))

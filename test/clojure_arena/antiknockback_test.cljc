@@ -1,5 +1,5 @@
 (ns clojure-arena.antiknockback-test
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -11,13 +11,13 @@
   (< (abs (- actual expected)) 1e-6))
 
 (defn- body [x & {:as overrides}]
-  (merge (assoc (game/make-player "#22d3ee" x 84) :spawn-locked? false) overrides))
+  (merge (assoc (mundo/make-player "#22d3ee" x 84) :spawn-locked? false) overrides))
 
 (defn- scene [players]
   {:blast-bounds bounds :platforms [floor] :players players})
 
 (defn- run-ticks [world inputs]
-  (reductions (fn [world input] (game/step world input dt)) world inputs))
+  (reductions (fn [world input] (mundo/step world input dt)) world inputs))
 
 (defn- target-after [world inputs]
   (get-in (last (run-ticks world inputs)) [:players :target]))
@@ -31,13 +31,13 @@
 (deftest q-lasts-exactly-200-ticks-and-cools-down-for-400
   (let [worlds (vec (run-ticks (scene {:target (body 300)})
                                (repeat 402 {:target {:antiknockback? true}})))
-        active (mapv #(game/antiknockback-active? (get-in % [:players :target])) worlds)
+        active (mapv #(mundo/antiknockback-active? (get-in % [:players :target])) worlds)
         activations (keep-indexed (fn [index world]
-                                    (when (= game/antiknockback-duration
+                                    (when (= mundo/antiknockback-duration
                                              (get-in world [:players :target :antiknockback-seconds-left]))
                                       index))
                                   worlds)]
-    (is (= game/antiknockback-cooldown
+    (is (= mundo/antiknockback-cooldown
            (get-in worlds [1 :players :target :antiknockback-cooldown-left]))
         "the cooldown is not decremented on its activation tick")
     (is (every? true? (subvec active 1 201)) "activation tick plus 199 later ticks")
@@ -60,7 +60,7 @@
   (let [launched (body 300 :vx 300 :knockback-vx 300)
         with-q (target-after (scene {:target launched}) [{:target {:antiknockback? true}}])
         without-q (target-after (scene {:target launched}) [{}])]
-    (is (game/antiknockback-active? with-q))
+    (is (mundo/antiknockback-active? with-q))
     (is (close-to? (:knockback-vx with-q) (:knockback-vx without-q)))
     (is (close-to? (:x with-q) (:x without-q)))))
 
@@ -69,14 +69,14 @@
     (let [target (target-after (duel :protection-seconds-left 2)
                                [{:attacker {:attack? true} :target {:antiknockback? true}}])]
       (is (zero? (:accumulated-percentage target)))
-      (is (game/protected-player? target))
-      (is (game/antiknockback-active? target))))
+      (is (mundo/protected-player? target))
+      (is (mundo/antiknockback-active? target))))
   (testing "Q and a dash may start together; dash immunity wins"
     (let [target (target-after (duel :facing :left)
                                [{:attacker {:attack? true}
                                  :target {:antiknockback? true :dash? true}}])]
-      (is (game/dashing? target))
-      (is (game/antiknockback-active? target))
+      (is (mundo/dashing? target))
+      (is (mundo/antiknockback-active? target))
       (is (zero? (:accumulated-percentage target))))))
 
 (deftest q-coexists-with-an-attack-but-needs-an-unlocked-body
@@ -84,9 +84,9 @@
                            [{:target {:antiknockback? true :attack? true}}])
         locked (target-after (scene {:target (body 300 :spawn-locked? true)})
                              [{:target {:antiknockback? true}}])]
-    (is (game/antiknockback-active? both))
+    (is (mundo/antiknockback-active? both))
     (is (= 1 (:melee-strike-id both)))
-    (is (not (game/antiknockback-active? locked)))
+    (is (not (mundo/antiknockback-active? locked)))
     (is (zero? (:antiknockback-cooldown-left locked)) "a rejected request spends no cooldown")))
 
 (deftest q-pressed-during-a-dash-activates-right-after-it
@@ -101,8 +101,8 @@
         target-at #(get-in worlds [% :players :target])]
     (is (every? #(:antiknockback-buffered? (target-at %)) (range 3 9))
         "the request waits through the remaining dash ticks")
-    (is (every? #(not (game/antiknockback-active? (target-at %))) (range 1 9)))
-    (is (= game/antiknockback-duration (:antiknockback-seconds-left (target-at 9)))
+    (is (every? #(not (mundo/antiknockback-active? (target-at %))) (range 1 9)))
+    (is (= mundo/antiknockback-duration (:antiknockback-seconds-left (target-at 9)))
         "Q starts on the first tick after the dash, before that tick's hits")
     (is (false? (:antiknockback-buffered? (target-at 9))))
     (is (= 10 (:accumulated-percentage (target-at 9))) "dash immunity has ended")
@@ -117,7 +117,7 @@
                                          (repeat 7 {}))))
           after (get-in worlds [9 :players :target])]
       (is (:antiknockback-buffered? (get-in worlds [2 :players :target])))
-      (is (not (game/antiknockback-active? after)))
+      (is (not (mundo/antiknockback-active? after)))
       (is (false? (:antiknockback-buffered? after)))))
   (testing "ring-out clears an active Q and the respawned body starts ready"
     (let [edge {:left -100 :right 330 :top -1000 :bottom 1000}

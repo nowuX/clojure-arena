@@ -1,7 +1,7 @@
-(ns clojure-arena.hud
-  (:require [clojure-arena.game :as game]
-            [clojure-arena.ledge :as ledge]
-            [clojure-arena.transport :as transport]))
+(ns clojure-arena.panel
+  (:require [clojure-arena.mundo :as mundo]
+            [clojure-arena.bordes :as bordes]
+            [clojure-arena.conexion :as conexion]))
 
 (defonce ^:private player-panel-cache (atom nil))
 (defonce ^:private result-panel-cache (atom nil))
@@ -13,12 +13,12 @@
 (defn player-state-label [player]
   (case (:lifecycle player :active)
     :active (str (cond
-                   (ledge/climbing? player) "Escalando"
-                   (ledge/hanging? player) "Colgado"
+                   (bordes/climbing? player) "Escalando"
+                   (bordes/hanging? player) "Colgado"
                    :else "Activo")
                  (when (pos? (:nova-windup-ticks-left player 0))
                    " · Cargando Nova")
-                 (when (game/protected-player? player)
+                 (when (mundo/protected-player? player)
                    (str " · Protegido "
                         (js/Math.ceil (:protection-seconds-left player)) " s")))
     :respawning (str "Reapareciendo en " (js/Math.ceil (:respawn-seconds-left player 0)) " s")
@@ -28,14 +28,14 @@
 
 (defn dash-label [player]
   (cond
-    (game/dashing? player) "Dash activo"
+    (mundo/dashing? player) "Dash activo"
     (pos? (:dash-cooldown-left player 0))
     (str "Dash en " (js/Math.ceil (:dash-cooldown-left player)) " s")
     :else "Dash listo"))
 
 (defn antiknockback-label [player]
   (cond
-    (game/antiknockback-active? player)
+    (mundo/antiknockback-active? player)
     (str "Q activa " (js/Math.ceil (:antiknockback-seconds-left player)) " s")
     (:antiknockback-buffered? player) "Q tras el Dash"
     (pos? (:antiknockback-cooldown-left player 0))
@@ -161,7 +161,7 @@
   (when-let [panel (.getElementById js/document "players")]
     (let [cached @player-panel-cache
           previous (when (identical? panel (:container cached)) cached)
-          controlled-id (transport/controlled-player-id)
+          controlled-id (conexion/controlled-player-id)
           ordered (sort-by (comp str key) players)
           order (mapv key ordered)
           rows (into {}

@@ -1,5 +1,5 @@
 (ns clojure-arena.fresh-respawn-test
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -10,19 +10,19 @@
   {:blast-bounds bounds :platforms [floor] :players players})
 
 (defn- ticks [world n dt]
-  (nth (iterate #(game/step % {} dt) world) n))
+  (nth (iterate #(mundo/step % {} dt) world) n))
 
 (defn- close-to? [actual expected]
   #?(:clj (< (Math/abs (- actual expected)) 1e-8)
      :cljs (< (js/Math.abs (- actual expected)) 1e-8)))
 
 (deftest player-factory-records-its-original-spawn-coordinates
-  (let [player (game/make-player "#4ade80" 320 20)]
+  (let [player (mundo/make-player "#4ade80" 320 20)]
     (is (= [320 20] ((juxt :spawn-x :spawn-y) player)))
     (is (= "#4ade80" (:color player)))))
 
 (deftest respawn-rebuilds-a-clean-body-on-the-120th-later-tick
-  (let [respawning (-> (game/make-player "#4ade80" 15 40)
+  (let [respawning (-> (mundo/make-player "#4ade80" 15 40)
                        (assoc :x -300 :y 250
                               :spawn-x 320 :spawn-y 20
                               :stocks 2
@@ -39,11 +39,11 @@
                               :melee-resolved-strike-id 6
                               :melee-target-ids #{:observer}
                               :accumulated-percentage 85))
-        observer (-> (game/make-player "#e11d48" 700 84)
+        observer (-> (mundo/make-player "#e11d48" 700 84)
                      (assoc :stocks 3 :spawn-locked? false))
         initial (scene {:runner respawning :observer observer})
         before-expiry (ticks initial 119 0.025)
-        at-expiry (game/step before-expiry
+        at-expiry (mundo/step before-expiry
                              {:runner {:horizontal 1 :jump? true
                                        :drop? true :attack? true}}
                              0.025)
@@ -52,11 +52,11 @@
       (is (= :respawning (get-in before-expiry [:players :runner :lifecycle])))
       (is (close-to? 0.025
                      (get-in before-expiry [:players :runner :respawn-seconds-left])))
-      (is (false? (game/active-player? (get-in before-expiry [:players :runner]))))
-      (is (true? (game/active-player? fresh)))
+      (is (false? (mundo/active-player? (get-in before-expiry [:players :runner]))))
+      (is (true? (mundo/active-player? fresh)))
       (is (= 2 (:stocks fresh)))
-      (is (= (game/grant-spawn-protection
-               (assoc (game/make-player "#4ade80" 320 20) :stocks 2)) fresh))
+      (is (= (mundo/grant-spawn-protection
+               (assoc (mundo/make-player "#4ade80" 320 20) :stocks 2)) fresh))
       (is (= "#4ade80" (:color fresh)))
       (is (= [320 20] ((juxt :x :y) fresh))
           "the new body receives no physics on its return tick")
@@ -76,7 +76,7 @@
           "respawning one player leaves another grounded player unchanged"))
     (testing "the input pulse on the return tick is discarded and controls stay locked"
       (is (= [0 0] ((juxt :melee-strike-id :melee-resolved-strike-id) fresh)))
-      (let [next-tick (game/step at-expiry
+      (let [next-tick (mundo/step at-expiry
                                  {:runner {:horizontal 1 :jump? true
                                            :drop? true :attack? true}}
                                  0.025)
@@ -86,9 +86,9 @@
         (is (zero? (:melee-strike-id still-locked)))))))
 
 (deftest held-direction-starts-only-after-the-first-respawn-landing
-  (let [waiting (assoc (game/make-player "#4ade80" 320 20)
+  (let [waiting (assoc (mundo/make-player "#4ade80" 320 20)
                        :lifecycle :respawning :stocks 2 :respawn-seconds-left 0.025)
-        returned (game/step (scene {:runner waiting})
+        returned (mundo/step (scene {:runner waiting})
                             {:runner {:horizontal 1 :jump? true :attack? true}} 0.025)
         landed (loop [world returned n 0]
                  (assert (< n 60) "Respawn should land within the bounded fixture")
@@ -96,18 +96,18 @@
                    (is (== 320 (:x player)))
                    (is (zero? (:melee-strike-id player)))
                    (if (:spawn-locked? player)
-                     (recur (game/step world {:runner {:horizontal 1}} 0.025) (inc n))
+                     (recur (mundo/step world {:runner {:horizontal 1}} 0.025) (inc n))
                      world)))
-        moving (game/step landed {:runner {:horizontal 1}} 0.025)]
+        moving (mundo/step landed {:runner {:horizontal 1}} 0.025)]
     (is (> (get-in moving [:players :runner :x]) 320))
     (is (zero? (get-in moving [:players :runner :melee-strike-id])))))
 
 (deftest repeated-losses-return-only-while-opportunities-remain
-  (let [start (assoc game/initial-world :players
-                     {:player-1 (game/make-player "#4ade80" 400 160)})]
+  (let [start (assoc mundo/initial-world :players
+                     {:player-1 (mundo/make-player "#4ade80" 400 160)})]
     (loop [world start remaining [2 1 0]]
       (let [expected (first remaining)
-            loss (game/step (assoc-in world [:players :player-1 :x] 900) {} 0)
+            loss (mundo/step (assoc-in world [:players :player-1 :x] 900) {} 0)
             lost (get-in loss [:players :player-1])
             later (ticks loss 120 0.025)
             player (get-in later [:players :player-1])]
@@ -122,5 +122,5 @@
           (do
             (is (= :eliminated (:lifecycle player)))
             (is (= lost player))
-            (is (= lost (get-in (game/step later {:player-1 {:attack? true :jump? true}} 30)
+            (is (= lost (get-in (mundo/step later {:player-1 {:attack? true :jump? true}} 30)
                                [:players :player-1])))))))))

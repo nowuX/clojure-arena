@@ -1,7 +1,7 @@
-(ns clojure-arena.room
-  (:require [clojure-arena.game :as game]
-            [clojure-arena.match :as match]
-            [clojure-arena.protocol :as protocol]))
+(ns clojure-arena.sala
+  (:require [clojure-arena.mundo :as mundo]
+            [clojure-arena.partida :as partida]
+            [clojure-arena.mensajes :as mensajes]))
 
 (def tick-seconds 0.025)
 
@@ -13,14 +13,14 @@
 
 (defn make-spawn-player [color]
   (let [{:keys [fill x y]} (get spawn-config color)]
-    (game/make-player fill x y)))
+    (mundo/make-player fill x y)))
 
 (def initial-room
   {:tick 0
    :members {}
    :next-player-number 1
    :inputs-by-player {}
-   :world (assoc game/initial-world :players {} :match match/initial-match)})
+   :world (assoc mundo/initial-world :players {} :match partida/initial-match)})
 
 (defn- join-room [room connection-token]
   (let [members (:members room)]
@@ -33,15 +33,15 @@
                               :player-id player-id
                               :color color})}]}
       (let [assigned-colors (set (map :color (vals members)))
-            color (first (remove assigned-colors protocol/player-colors))]
-        (if (and color (< (count members) (count protocol/player-colors)))
+            color (first (remove assigned-colors mensajes/player-colors))]
+        (if (and color (< (count members) (count mensajes/player-colors)))
           (let [player-id (keyword (str "player-" (:next-player-number room)))
                 member {:player-id player-id
                         :color color}]
             {:room (-> room
                        (assoc-in [:members connection-token] member)
-                       (update :world match/add-player player-id (make-spawn-player color))
-                       (assoc-in [:inputs-by-player player-id] protocol/neutral-input)
+                       (update :world partida/add-player player-id (make-spawn-player color))
+                       (assoc-in [:inputs-by-player player-id] mensajes/neutral-input)
                        (update :next-player-number inc))
              :effects [{:connection-token connection-token
                         :message {:type :identity
@@ -56,13 +56,13 @@
     (let [player-id (get-in room [:members connection-token :player-id])]
       {:room (-> room
                  (update :members dissoc connection-token)
-                 (update :world match/remove-player player-id)
+                 (update :world partida/remove-player player-id)
                  (update :inputs-by-player dissoc player-id))
        :effects []})
     {:room room :effects []}))
 
 (defn- clear-input-actions [input]
-  (reduce #(assoc %1 %2 false) input protocol/action-keys))
+  (reduce #(assoc %1 %2 false) input mensajes/action-keys))
 
 (defn- clear-pending-actions [inputs-by-player]
   (into {}
@@ -71,7 +71,7 @@
         inputs-by-player))
 
 (defn- tick-room [room]
-  (let [world (match/step (:world room)
+  (let [world (partida/step (:world room)
                          (:inputs-by-player room)
                          tick-seconds)
         next-room (-> room
@@ -103,12 +103,12 @@
 
       (and (= :input type)
            (= #{:type :connection-token :input} fields)
-           (protocol/player-input? input))
+           (mensajes/player-input? input))
       (if-let [player-id (get-in room [:members connection-token :player-id])]
         {:room (update-in room [:inputs-by-player player-id]
                           (fn [pending]
-                            (let [merged (protocol/merge-pending-input pending input)]
-                              (if (match/playing? (:world room) player-id)
+                            (let [merged (mensajes/merge-pending-input pending input)]
+                              (if (partida/playing? (:world room) player-id)
                                 merged
                                 (clear-input-actions merged)))))
          :effects []}

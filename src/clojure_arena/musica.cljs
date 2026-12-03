@@ -1,4 +1,4 @@
-(ns clojure-arena.music
+(ns clojure-arena.musica
   "Phase-reactive orchestral soundtrack player for the browser client.")
 
 (def track-urls

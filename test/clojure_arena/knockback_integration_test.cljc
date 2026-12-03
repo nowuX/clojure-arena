@@ -1,11 +1,11 @@
 (ns clojure-arena.knockback-integration-test
-  (:require [clojure-arena.collision :as collision]
-            [clojure-arena.game :as game]
+  (:require [clojure-arena.colisiones :as colisiones]
+            [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
 (defn- test-player [x y attributes]
-  (merge (assoc (game/make-player "#ffffff" x y) :spawn-locked? false)
+  (merge (assoc (mundo/make-player "#ffffff" x y) :spawn-locked? false)
          attributes))
 
 (defn- world [players platforms]
@@ -22,11 +22,11 @@
   {:id :floor :type :solid :x 0 :y 100 :width 400 :height 8})
 
 (deftest accepted-strikes-add-retained-and-total-velocity-after-movement
-  (let [fresh (game/make-player "#ffffff" 10 20)
+  (let [fresh (mundo/make-player "#ffffff" 10 20)
         initial (world {:attacker (test-player 100 100 {:facing :right})
                         :target (test-player 120 100 {})}
                        [])
-        hit (game/step initial {:attacker {:attack? true}} 0)
+        hit (mundo/step initial {:attacker {:attack? true}} 0)
         attacker (player hit :attacker)
         target (player hit :target)]
     (is (close-to? (:knockback-vx fresh) 0))
@@ -46,7 +46,7 @@
   (let [initial (world {:attacker (test-player 100 100 {:facing :right})
                         :target (test-player 168 100 {:vx -220})}
                        [])
-        hit (game/step initial {:attacker {:attack? true}} 0.05)
+        hit (mundo/step initial {:attacker {:attack? true}} 0.05)
         target (player hit :target)]
     (is (close-to? (:x target) 159.75))
     (is (= #{:target} (:melee-target-ids (player hit :attacker))))
@@ -68,8 +68,8 @@
         make-world (fn [player-entries]
                      (world (into (array-map) player-entries)
                             [(assoc floor :x 0 :y 116 :width 400)]))
-        forward (game/step (make-world entries) inputs 0)
-        reversed (game/step (make-world (reverse entries))
+        forward (mundo/step (make-world entries) inputs 0)
+        reversed (mundo/step (make-world (reverse entries))
                             (into (array-map) (reverse inputs))
                             0)
         target (player forward :target)]
@@ -86,14 +86,14 @@
                         :target (test-player 120 100
                                              {:accumulated-percentage 100})}
                        [])
-        hit (game/step initial {:attacker {:attack? true}} 0)]
+        hit (mundo/step initial {:attacker {:attack? true}} 0)]
     (is (close-to? (:knockback-vx (player hit :target)) 424))
     (doseq [[horizontal expected-total]
             [[0 396.5]
              [1 418.5]
              [-1 374.5]]]
       (testing (str "horizontal intention " horizontal)
-        (let [next-world (game/step hit {:target {:horizontal horizontal}} 0.025)
+        (let [next-world (mundo/step hit {:target {:horizontal horizontal}} 0.025)
               target (player next-world :target)]
           (is (close-to? (:knockback-vx target) 396.5))
           (is (close-to? (- (:knockback-vx target)
@@ -109,9 +109,9 @@
         initial (world {:attacker (test-player 90 100 {:facing :right})
                         :target (test-player 110 100 {})}
                        [wall])
-        hit (game/step initial {:attacker {:attack? true}} 0)
-        contact (game/step hit {} 0.1)
-        after-contact (game/step contact {} 0.025)
+        hit (mundo/step initial {:attacker {:attack? true}} 0)
+        contact (mundo/step hit {} 0.1)
+        after-contact (mundo/step contact {} 0.025)
         target (player contact :target)]
     (is (close-to? (:x target) 114))
     (is (close-to? (:vx target) 0))
@@ -127,8 +127,8 @@
                         :target (test-player 150 120
                                              {:accumulated-percentage 100})}
                        [semisolid])
-        hit (game/step initial {:attacker {:attack? true}} 0)
-        trajectory (take 100 (iterate #(game/step % {} 0.025) hit))
+        hit (mundo/step initial {:attacker {:attack? true}} 0)
+        trajectory (take 100 (iterate #(mundo/step % {} 0.025) hit))
         rose-through (first (filter #(let [target (player % :target)]
                                        (and (< (:y target) 84)
                                             (neg? (:vy target))))
@@ -142,7 +142,7 @@
     (is (some? landed) "the same trajectory later lands on the platform top")
     (when landed
       (let [target (player landed :target)
-            dropped (game/step landed {:target {:drop? true}} 0.025)
+            dropped (mundo/step landed {:target {:drop? true}} 0.025)
             dropped-target (player dropped :target)]
         (is (close-to? (:y target) 84))
         (is (close-to? (:vy target) 0))
@@ -159,7 +159,7 @@
                                               :knockback-vx 130 :knockback-vy 60
                                               :air-jumps-left 1})}
                        [floor])
-        ground-jump (game/step ground-world {:player {:jump? true}} 0.025)
+        ground-jump (mundo/step ground-world {:player {:jump? true}} 0.025)
         ground-target (player ground-jump :player)
         air-world (world
                     {:player (test-player 200 200
@@ -167,7 +167,7 @@
                                            :knockback-vx 130 :knockback-vy -200
                                            :air-jumps-left 1})}
                     [])
-        air-jump (game/step air-world {:player {:jump? true}} 0.025)
+        air-jump (mundo/step air-world {:player {:jump? true}} 0.025)
         air-target (player air-jump :player)]
     (testing "a supported jump preserves the air jump and retained X"
       (is (close-to? (:vy ground-target) -395.5)
@@ -189,14 +189,14 @@
                  [:right (test-player 140 100 {:facing :left})]]
         inputs {:left {:attack? true} :right {:attack? true}}
         run (fn [player-entries player-inputs]
-              (game/step (world (into (array-map) player-entries) [])
+              (mundo/step (world (into (array-map) player-entries) [])
                          (into (array-map) player-inputs)
                          0))
         forward (run entries inputs)
         reversed (run (reverse entries) (reverse inputs))
         players (:players forward)]
     (is (= players (:players reversed)))
-    (is (= players (game/apply-melee-hits players))
+    (is (= players (mundo/apply-melee-hits players))
         "reapplying consumed strikes does not add percentage or impulses again")
     (doseq [[id other-id expected-x]
             [[:left :right -184]
@@ -214,9 +214,9 @@
 (deftest received-and-voluntary-x-brake-independently-after-a-real-hit
   (let [initial (world {:attacker (test-player 100 100 {:facing :right})
                         :target (test-player 140 100 {:vx 220})} [])
-        hit (game/step initial {:attacker {:attack? true}} 0)]
+        hit (mundo/step initial {:attacker {:attack? true}} 0)]
     (doseq [[horizontal expected-voluntary] [[0 192.5] [1 220] [-1 198]]]
-      (let [after (player (game/step hit {:target {:horizontal horizontal}} 0.025) :target)]
+      (let [after (player (mundo/step hit {:target {:horizontal horizontal}} 0.025) :target)]
         (is (close-to? (:knockback-vx after) 156.5))
         (is (close-to? (- (:vx after) (:knockback-vx after)) expected-voluntary))))))
 
@@ -225,15 +225,15 @@
         initial (world {:attacker (test-player 95 145 {:facing :right})
                         :target (test-player 115 145 {:accumulated-percentage 100
                                                      :air-jumps-left 0})} [block])
-        hit (game/step initial {:attacker {:attack? true}} 0)
-        resolve-contact collision/resolve-contact
+        hit (mundo/step initial {:attacker {:attack? true}} 0)
+        resolve-contact colisiones/resolve-contact
         contacts (atom [])]
-    (with-redefs [collision/resolve-contact
+    (with-redefs [colisiones/resolve-contact
                   (fn [before contact]
                     (let [after (resolve-contact before contact)]
                       (swap! contacts conj [before contact after])
                       after))]
-      (game/step hit {} 0.1))
+      (mundo/step hit {} 0.1))
     (let [[_ contact after]
           (first (filter (fn [[_ {:keys [nx ny]} _]]
                            (and (not (zero? nx)) (not (zero? ny)))) @contacts))]
@@ -249,8 +249,8 @@
 (deftest a-rejected-air-jump-does-not-erase-received-vertical-motion
   (let [initial (world {:attacker (test-player 100 100 {:facing :right})
                         :target (test-player 140 100 {:air-jumps-left 0})} [])
-        hit (game/step initial {:attacker {:attack? true}} 0)
-        after (player (game/step hit {:target {:jump? true}} 0.025) :target)]
+        hit (mundo/step initial {:attacker {:attack? true}} 0)
+        after (player (mundo/step hit {:target {:jump? true}} 0.025) :target)]
     (is (close-to? (:vy after) -113.5))
     (is (close-to? (:knockback-vy after) -138))
     (is (= 0 (:air-jumps-left after)))))

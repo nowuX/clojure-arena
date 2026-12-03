@@ -1,6 +1,6 @@
 (ns clojure-arena.combat-test
-  (:require [clojure-arena.combat :as combat]
-            [clojure-arena.game :as game]
+  (:require [clojure-arena.combate :as combate]
+            [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -9,22 +9,22 @@
      :cljs (<= (js/Math.abs (- actual expected)) 1e-9)))
 
 (defn- body [x y & {:as overrides}]
-  (merge (assoc (game/make-player "#22d3ee" x y) :spawn-locked? false)
+  (merge (assoc (mundo/make-player "#22d3ee" x y) :spawn-locked? false)
          overrides))
 
 (deftest offensive-selection-prioritizes-nova-then-grenade-then-melee
-  (is (= :nova (combat/select-offensive-action false {:nova true :grenade true :melee true})))
-  (is (= :grenade (combat/select-offensive-action false {:nova false :grenade true :melee true})))
-  (is (= :melee (combat/select-offensive-action false {:nova false :grenade false :melee true})))
-  (is (nil? (combat/select-offensive-action false {:nova false :grenade false :melee false})))
-  (is (nil? (combat/select-offensive-action true {:nova true :grenade true :melee true})))
+  (is (= :nova (combate/select-offensive-action false {:nova true :grenade true :melee true})))
+  (is (= :grenade (combate/select-offensive-action false {:nova false :grenade true :melee true})))
+  (is (= :melee (combate/select-offensive-action false {:nova false :grenade false :melee true})))
+  (is (nil? (combate/select-offensive-action false {:nova false :grenade false :melee false})))
+  (is (nil? (combate/select-offensive-action true {:nova true :grenade true :melee true})))
   (testing "unimplemented nova intention does not block melee while dash and lock do"
     (let [world {:platforms []
                  :players {:attacker (body 100 100 :facing :right)
                            :target (body 140 100)}}
-          struck (game/step world {:attacker {:attack? true :nova? true}} 0)
-          dashed (game/step world {:attacker {:attack? true :dash? true}} 0.025)
-          locked (game/step (assoc-in world [:players :attacker :spawn-locked?] true)
+          struck (mundo/step world {:attacker {:attack? true :nova? true}} 0)
+          dashed (mundo/step world {:attacker {:attack? true :dash? true}} 0.025)
+          locked (mundo/step (assoc-in world [:players :attacker :spawn-locked?] true)
                             {:attacker {:attack? true}} 0)]
       (is (= 1 (get-in struck [:players :attacker :melee-strike-id])))
       (is (= 10 (get-in struck [:players :target :accumulated-percentage])))
@@ -43,7 +43,7 @@
                      :owner-id :attacker-a
                      :hits [{:target-id :target
                              :percentage 10
-                             :impulse (combat/melee-impulse-spec :right)}]}
+                             :impulse (combate/melee-impulse-spec :right)}]}
         blast-event {:source-id [:blast :attacker-b 1]
                      :source-kind :blast
                      :owner-id :attacker-b
@@ -51,9 +51,9 @@
                              :percentage 35
                              :impulse {:base-impulse 300 :percentage-scale 4
                                        :dir-x -0.6 :dir-y -0.8 :falloff 0.8}}]}
-        r1 (combat/resolve-hits players-forward [melee-event blast-event])
-        r2 (combat/resolve-hits players-forward [blast-event melee-event])
-        r3 (combat/resolve-hits players-reversed [blast-event melee-event])
+        r1 (combate/resolve-hits players-forward [melee-event blast-event])
+        r2 (combate/resolve-hits players-forward [blast-event melee-event])
+        r3 (combate/resolve-hits players-reversed [blast-event melee-event])
         target (get-in r1 [:players :target])]
     (is (= (:players r1) (:players r2) (:players r3)))
     (is (= (:resolved-source-ids r1) (:resolved-source-ids r2) (:resolved-source-ids r3)))
@@ -72,8 +72,8 @@
                  [:target (body 200 100 :accumulated-percentage 39.2)]]
         inputs (into (array-map)
                      (map (fn [[id _]] [id {:attack? true}]) (butlast entries)))
-        forward (game/step {:platforms [] :players (into (array-map) entries)} inputs 0)
-        reversed (game/step {:platforms [] :players (into (array-map) (reverse entries))}
+        forward (mundo/step {:platforms [] :players (into (array-map) entries)} inputs 0)
+        reversed (mundo/step {:platforms [] :players (into (array-map) (reverse entries))}
                             (into (array-map) (reverse inputs)) 0)]
     (is (= (:players forward) (:players reversed)))
     (is (close-to? 69.2 (get-in forward [:players :target :accumulated-percentage])))))
@@ -88,12 +88,12 @@
                             :owner-id :owner
                             :hits [{:target-id :target :percentage 35 :impulse blast-spec}
                                    {:target-id :target :percentage 35 :impulse blast-spec}]}
-          first-pass (combat/resolve-hits players [dup-target-event dup-target-event])
-          replay (combat/resolve-hits (:players first-pass)
+          first-pass (combate/resolve-hits players [dup-target-event dup-target-event])
+          replay (combate/resolve-hits (:players first-pass)
                                       [dup-target-event]
                                       (:resolved-source-ids first-pass))
           second-source (assoc dup-target-event :source-id [:blast :owner 2])
-          next-pass (combat/resolve-hits (:players first-pass)
+          next-pass (combate/resolve-hits (:players first-pass)
                                          [second-source]
                                          (:resolved-source-ids first-pass))]
       (is (= 35 (get-in first-pass [:players :target :accumulated-percentage])))
@@ -104,19 +104,19 @@
     (let [players {:owner (body 100 100)
                    :immune (body 140 100 :protection-seconds-left 2)
                    :down (body 160 100 :lifecycle :respawning :stocks 2 :respawn-seconds-left 1)}
-          spec (combat/melee-impulse-spec :right)
+          spec (combate/melee-impulse-spec :right)
           events [{:source-id [:blast :owner 1] :source-kind :blast :owner-id :owner :hits []}
                   {:source-id [:blast :owner 2] :source-kind :blast :owner-id :owner
                    :hits [{:target-id :missing :percentage 35 :impulse spec}
                           {:target-id :owner :percentage 35 :impulse spec}
                           {:target-id :immune :percentage 35 :impulse spec}
                           {:target-id :down :percentage 35 :impulse spec}]}]
-          first-pass (combat/resolve-hits players events)
+          first-pass (combate/resolve-hits players events)
           exposed-players (-> (:players first-pass)
                               (assoc-in [:immune :protection-seconds-left] 0)
                               (assoc-in [:down :lifecycle] :active)
                               (assoc-in [:down :respawn-seconds-left] 0))
-          replay (combat/resolve-hits exposed-players events (:resolved-source-ids first-pass))]
+          replay (combate/resolve-hits exposed-players events (:resolved-source-ids first-pass))]
       (is (= #{[:blast :owner 1] [:blast :owner 2]} (:resolved-source-ids first-pass)))
       (is (= #{:owner :immune :down} (set (keys (:players first-pass)))))
       (is (= [0 0 0] (mapv #(get-in first-pass [:players % :accumulated-percentage])
@@ -128,7 +128,7 @@
                  :source-kind :melee
                  :owner-id :a
                  :hits [{:target-id :target :percentage 10
-                         :impulse (combat/melee-impulse-spec :right)}]}
+                         :impulse (combate/melee-impulse-spec :right)}]}
                 {:source-id [:blast :b 1]
                  :source-kind :blast
                  :owner-id :b
@@ -141,7 +141,7 @@
                                    :protection-seconds-left 2
                                    :antiknockback-seconds-left 3
                                    :vx 30 :knockback-vx 15)}
-            {:keys [players resolved-source-ids]} (combat/resolve-hits players events)]
+            {:keys [players resolved-source-ids]} (combate/resolve-hits players events)]
         (is (= 20 (get-in players [:target :accumulated-percentage])))
         (is (= 30 (get-in players [:target :vx])))
         (is (= 15 (get-in players [:target :knockback-vx])))
@@ -151,7 +151,7 @@
                      :target (body 150 100 :accumulated-percentage 20
                                    :dash-ticks-left 3
                                    :antiknockback-seconds-left 3)}
-            {:keys [players resolved-source-ids]} (combat/resolve-hits players events)]
+            {:keys [players resolved-source-ids]} (combate/resolve-hits players events)]
         (is (= 20 (get-in players [:target :accumulated-percentage])))
         (is (= [0 0] [(:vx (:target players)) (:knockback-vx (:target players))]))
         (is (= #{[:melee :a 1] [:blast :b 1]} resolved-source-ids))))
@@ -160,15 +160,15 @@
                      :target (body 150 100 :accumulated-percentage 20
                                    :antiknockback-seconds-left 3
                                    :vx 30 :vy -10 :knockback-vx 15 :knockback-vy -5)}
-            {:keys [players]} (combat/resolve-hits players events)
+            {:keys [players]} (combate/resolve-hits players events)
             target (:target players)]
         (is (= 65 (:accumulated-percentage target)))
         (is (= [30 -10 15 -5]
                ((juxt :vx :vy :knockback-vx :knockback-vy) target)))))))
 
 (deftest mutual-hits-read-the-same-snapshot-and-exclude-owners
-  (let [spec-right (combat/melee-impulse-spec :right)
-        spec-left (combat/melee-impulse-spec :left)
+  (let [spec-right (combate/melee-impulse-spec :right)
+        spec-left (combate/melee-impulse-spec :left)
         players-ab (array-map :a (body 100 100 :facing :right)
                               :b (body 140 100 :facing :left))
         players-ba (array-map :b (:b players-ab) :a (:a players-ab))
@@ -178,8 +178,8 @@
         event-b {:source-id [:blast :b 1] :source-kind :blast :owner-id :b
                  :hits [{:target-id :a :percentage 35 :impulse spec-left}
                         {:target-id :b :percentage 35 :impulse spec-left}]}
-        forward (combat/resolve-hits players-ab [event-a event-b])
-        reversed (combat/resolve-hits players-ba [event-b event-a])]
+        forward (combate/resolve-hits players-ab [event-a event-b])
+        reversed (combate/resolve-hits players-ba [event-b event-a])]
     (is (= (:players forward) (:players reversed)))
     (is (= 35 (get-in forward [:players :a :accumulated-percentage])))
     (is (= 35 (get-in forward [:players :b :accumulated-percentage])))

@@ -1,7 +1,7 @@
-(ns clojure-arena.assets
+(ns clojure-arena.imagenes
   "Loads and draws optional pixel-art spritesheets, stage textures, and projectile artwork."
-  (:require [clojure-arena.game :as game]
-            [clojure-arena.ledge :as ledge]))
+  (:require [clojure-arena.mundo :as mundo]
+            [clojure-arena.bordes :as bordes]))
 
 (def color->fighter-key
   {"#22d3ee" :cyan
@@ -67,7 +67,7 @@
   "Selects the 0..9 spritesheet frame index matching current fighter kinematics."
   [{:keys [vx vy dash-ticks-left melee-cooldown-left] :as player} clock-ms]
   (cond
-    (ledge/on-ledge? player) 9
+    (bordes/on-ledge? player) 9
     (pos? (or dash-ticks-left 0)) 8
     (> (or melee-cooldown-left 0) 0.08) 7
     (< (or vy 0) -25) 5
@@ -118,7 +118,7 @@
                       (- (/ frame-width 2)) (- (/ frame-height 2))
                       frame-width frame-height)
           (.restore ctx)
-          (when (game/protected-player? player)
+          (when (mundo/protected-player? player)
             (.save ctx)
             (set! (.-strokeStyle ctx) "#f2f2f2")
             (set! (.-lineWidth ctx) 2)

@@ -1,8 +1,8 @@
-(ns clojure-arena.game
-  (:require [clojure-arena.collision :as collision]
-            [clojure-arena.combat :as combat]
-            [clojure-arena.ledge :as ledge]
-            [clojure-arena.projectile :as projectile]))
+(ns clojure-arena.mundo
+  (:require [clojure-arena.colisiones :as colisiones]
+            [clojure-arena.combate :as combate]
+            [clojure-arena.bordes :as bordes]
+            [clojure-arena.granadas :as granadas]))
 
 (def horizontal-speed 220)
 (def horizontal-acceleration 880)
@@ -26,7 +26,7 @@
 (def recover-factor 0.7)
 (def recover-cooldown 12)
 
-(def grenade-cooldown projectile/grenade-cooldown)
+(def grenade-cooldown granadas/grenade-cooldown)
 
 (def nova-windup-ticks 10)
 (def nova-blast-radius 125)
@@ -73,10 +73,10 @@
 (defn outside-arena?
   "True only when the whole circle is strictly beyond a configured bound."
   [body bounds]
-  (projectile/outside-bounds? body bounds))
+  (granadas/outside-bounds? body bounds))
 
 (defn active-player? [player]
-  (combat/active-target? player))
+  (combate/active-target? player))
 
 (defn protected-player? [player]
   (and (active-player? player) (pos? (:protection-seconds-left player 0))))
@@ -89,12 +89,12 @@
 (defn antiknockback-active?
   "Q suppresses new hit impulses while still allowing percentage gains."
   [player]
-  (combat/antiknockback-active? player))
+  (combate/antiknockback-active? player))
 
 (defn immune-player?
   "Spawn protection and an active dash both block percentage and impulse."
   [player]
-  (combat/immune-target? player))
+  (combate/immune-target? player))
 
 (defn grant-spawn-protection [player]
   (if (active-player? player)
@@ -146,7 +146,7 @@
 (defn apply-jump [player platforms jump?]
   (cond
     (or (not jump?) (:spawn-locked? player)) player
-    (collision/supporting-platform player platforms) (assoc player :vy jump-velocity :knockback-vy 0)
+    (colisiones/supporting-platform player platforms) (assoc player :vy jump-velocity :knockback-vy 0)
     (pos? (:air-jumps-left player)) (-> player
                                        (assoc :vy jump-velocity :knockback-vy 0)
                                        (update :air-jumps-left dec))
@@ -171,9 +171,9 @@
 
 (defn melee-knockback-impulse
   ([facings post-hit-percentage]
-   (combat/melee-knockback-impulse facings post-hit-percentage))
+   (combate/melee-knockback-impulse facings post-hit-percentage))
   ([facings post-hit-percentage config]
-   (combat/melee-knockback-impulse facings post-hit-percentage config)))
+   (combate/melee-knockback-impulse facings post-hit-percentage config)))
 
 (defn melee-target-ids [players attacker-id]
   (if-let [attacker (when (active-player? (get players attacker-id))
@@ -288,7 +288,7 @@
 (defn- nova-ready? [player]
   (and (active-player? player)
        (not (:spawn-locked? player))
-       (== (:nova-charge player 0) combat/nova-charge-max)))
+       (== (:nova-charge player 0) combate/nova-charge-max)))
 
 (defn- accept-nova [player]
   (assoc player
@@ -314,16 +314,16 @@
   motion, then resumes one tick of normal physics under the accepted
   horizontal intention."
   [player platforms horizontal dt]
-  (let [released (cond-> (assoc (ledge/clear-ledge-state player)
+  (let [released (cond-> (assoc (bordes/clear-ledge-state player)
                                 :vx 0 :vy 0 :knockback-vx 0 :knockback-vy 0)
                    (neg? horizontal) (assoc :facing :left)
                    (pos? horizontal) (assoc :facing :right))
-        {:keys [player segments]} (collision/collide-platforms-with-segments
+        {:keys [player segments]} (colisiones/collide-platforms-with-segments
                                     (-> released
                                         (assoc :vx (accelerate-horizontal 0 horizontal dt))
-                                        (update :vy + (* collision/gravity dt)))
+                                        (update :vy + (* colisiones/gravity dt)))
                                     platforms dt nil)]
-    {:player (collision/clear-drop-through player platforms)
+    {:player (colisiones/clear-drop-through player platforms)
      :grenade-cast? false
      :nova-detonating? false
      :segments segments}))
@@ -336,36 +336,36 @@
    dt has-live-grenade?]
   (if-not (active-player? player)
     {:player player :grenade-cast? false :nova-detonating? false :segments []}
-    (let [player (collision/clear-drop-through player platforms)
+    (let [player (colisiones/clear-drop-through player platforms)
           dash-ended? (= 1 (:dash-ticks-left player 0))
           player (-> player (advance-dash dt) (advance-ability-timers dt))
           [player windup-active? nova-detonating?] (advance-nova-windup player)
           dash-active? (pos? (:dash-ticks-left player))
           player (advance-melee-cooldown player dt)]
       (cond
-        (ledge/climbing? player)
-        (if (or drop? (ledge/held-away? (:ledge-side player) horizontal))
+        (bordes/climbing? player)
+        (if (or drop? (bordes/held-away? (:ledge-side player) horizontal))
           (release-from-ledge player platforms horizontal dt)
-          (let [{:keys [player segment]} (ledge/step-climb player platforms)]
+          (let [{:keys [player segment]} (bordes/step-climb player platforms)]
             {:player player
              :grenade-cast? false
              :nova-detonating? false
              :segments [segment]}))
 
-        (ledge/hanging? player)
+        (bordes/hanging? player)
         (cond
-          (or drop? (ledge/held-away? (:ledge-side player) horizontal))
+          (or drop? (bordes/held-away? (:ledge-side player) horizontal))
           (release-from-ledge player platforms horizontal dt)
 
-          (and jump? (ledge/climb-path-clear? player platforms))
+          (and jump? (bordes/climb-path-clear? player platforms))
           (let [climbing (assoc player
                                 :ledge-hang-ticks-left 0
-                                :ledge-climb-ticks-left ledge/climb-total-ticks
+                                :ledge-climb-ticks-left bordes/climb-total-ticks
                                 :vx 0 :vy 0 :knockback-vx 0 :knockback-vy 0)]
             {:player climbing
              :grenade-cast? false
              :nova-detonating? false
-             :segments [(collision/stationary-segment 0 1 climbing)]})
+             :segments [(colisiones/stationary-segment 0 1 climbing)]})
 
           :else
           (let [remaining (max 0 (dec (:ledge-hang-ticks-left player 0)))]
@@ -375,7 +375,7 @@
                               :vx 0 :vy 0 :knockback-vx 0 :knockback-vy 0)
                :grenade-cast? false
                :nova-detonating? false
-               :segments [(collision/stationary-segment 0 1 player)]}
+               :segments [(colisiones/stationary-segment 0 1 player)]}
               (release-from-ledge player platforms horizontal dt))))
 
         :else
@@ -392,7 +392,7 @@
                        (neg? horizontal) (assoc player :facing :left)
                        (pos? horizontal) (assoc player :facing :right)
                        :else player)
-              support (collision/supporting-platform player platforms)
+              support (colisiones/supporting-platform player platforms)
               ;; One locomotion action per tick: drop, then jump, then dash.
               dropping? (and (not locked?) (not dash-active?) (not windup-active?) drop?
                              (= :semisolid (:type support)))
@@ -403,7 +403,7 @@
                                  (not dropping?) (not jumping?)
                                  (zero? (:dash-cooldown-left player)))
               dashing-now? (or dash-active? dash-started?)
-              offensive-action (combat/select-offensive-action
+              offensive-action (combate/select-offensive-action
                                  (or locked? dashing-now? windup-active?)
                                  {:nova (and nova? (nova-ready? player))
                                   :grenade (and grenade? (grenade-ready? player has-live-grenade?))
@@ -432,14 +432,14 @@
                                    :knockback-vx knockback-vx)
               dash-direction (when (and dashing-now? (not (:dash-stopped? player)))
                                (facing-sign player))
-              {:keys [player segments]} (collision/collide-platforms-with-segments
-                                          (update moving-player :vy + (* collision/gravity dt))
+              {:keys [player segments]} (colisiones/collide-platforms-with-segments
+                                          (update moving-player :vy + (* colisiones/gravity dt))
                                           platforms dt dash-direction)
-              cleared-player (collision/clear-drop-through player platforms)
+              cleared-player (colisiones/clear-drop-through player platforms)
               ;; The detonation tick still belongs to the windup, so it cannot grab.
               {:keys [player segments]} (if windup-active?
                                           {:player cleared-player :segments segments}
-                                          (ledge/sweep-capture
+                                          (bordes/sweep-capture
                                             cleared-player segments platforms horizontal))]
           {:player player
            :grenade-cast? (= :grenade offensive-action)
@@ -458,14 +458,14 @@
           events))
 
 (defn apply-melee-hits [players]
-  (let [events (combat/pending-melee-events players)
-        {:keys [players]} (combat/resolve-hits players events)]
+  (let [events (combate/pending-melee-events players)
+        {:keys [players]} (combate/resolve-hits players events)]
     (mark-resolved-melee-strikes players events)))
 
 (defn- spawn-grenades [projectiles next-event-id grenade-casters players bounds]
   (reduce (fn [[projectiles next-id] owner-id]
-            (let [grenade (projectile/make-grenade next-id owner-id (get players owner-id))
-                  next-projectiles (if (projectile/outside-bounds? grenade bounds)
+            (let [grenade (granadas/make-grenade next-id owner-id (get players owner-id))
+                  next-projectiles (if (granadas/outside-bounds? grenade bounds)
                                      projectiles
                                      (conj projectiles grenade))]
               [next-projectiles (inc next-id)]))
@@ -474,22 +474,22 @@
 
 (defn- grenade-blast-events [detonations players]
   (mapv (fn [{:keys [id owner-id x y]}]
-          (combat/radial-blast-event
+          (combate/radial-blast-event
             {:source-id [:grenade id]
              :source-kind :grenade
              :owner-id owner-id
              :center {:x x :y y}
-             :radius projectile/grenade-blast-radius
-             :percentage projectile/grenade-hit-percentage
-             :base-impulse projectile/grenade-base-impulse
-             :percentage-scale projectile/grenade-percentage-scale}
+             :radius granadas/grenade-blast-radius
+             :percentage granadas/grenade-hit-percentage
+             :base-impulse granadas/grenade-base-impulse
+             :percentage-scale granadas/grenade-percentage-scale}
             players))
         detonations))
 
 (defn- nova-blast-events [next-event-id nova-detonators players]
   (reduce (fn [[events next-id] owner-id]
             (let [owner (get players owner-id)
-                  event (combat/radial-blast-event
+                  event (combate/radial-blast-event
                           {:source-id [:nova next-id]
                            :source-kind :nova
                            :owner-id owner-id
@@ -513,7 +513,7 @@
          (reduce-kv (fn [{:keys [stepped-players grenade-casters nova-detonators player-segments]}
                          player-id player]
                       (if (active-player? player)
-                        (let [has-live? (projectile/owner-has-live-grenade?
+                        (let [has-live? (granadas/owner-has-live-grenade?
                                           existing-projectiles player-id)
                               {:keys [player grenade-cast? nova-detonating? segments]}
                               (step-player-with-actions
@@ -537,13 +537,13 @@
                            :nova-detonators nova-detonators
                            :player-segments (cond-> player-segments
                                               (active-player? respawned)
-                                              (assoc player-id [(collision/stationary-segment 0 1 respawned)]))})))
+                                              (assoc player-id [(colisiones/stationary-segment 0 1 respawned)]))})))
                     {:stepped-players {} :grenade-casters [] :nova-detonators []
                      :player-segments {}}
                     players)
          active-owner-ids (set (keys player-segments))
          {:keys [projectiles detonations]}
-         (projectile/sweep-projectiles existing-projectiles active-owner-ids
+         (granadas/sweep-projectiles existing-projectiles active-owner-ids
                                      player-segments (:platforms world) bounds dt)
          [live-projectiles next-event-id]
          (spawn-grenades projectiles next-event-id grenade-casters stepped-players bounds)
@@ -558,29 +558,29 @@
                          (melee-target-ids stepped-players player-id))
                result))
            stepped-players stepped-players)
-         melee-events (combat/pending-melee-events targeted-players)
+         melee-events (combate/pending-melee-events targeted-players)
          grenade-events (grenade-blast-events detonations targeted-players)
          [nova-events next-event-id]
          (nova-blast-events next-event-id nova-detonators targeted-players)
          all-events (-> melee-events
                         (into grenade-events)
                         (into nova-events))
-         {:keys [players]} (combat/resolve-hits targeted-players
+         {:keys [players]} (combate/resolve-hits targeted-players
                                                 all-events
                                                 #{}
                                                 simulation-tick)
          after-ledge-hits (reduce-kv
                             (fn [result player-id after-player]
                               (let [before-player (get targeted-players player-id)]
-                                (if (and (ledge/on-ledge? before-player)
-                                         (not (combat/antiknockback-active? before-player))
+                                (if (and (bordes/on-ledge? before-player)
+                                         (not (combate/antiknockback-active? before-player))
                                          (or (> (:accumulated-percentage after-player 0)
                                                 (:accumulated-percentage before-player 0))
                                              (not= (:knockback-vx after-player 0)
                                                    (:knockback-vx before-player 0))
                                              (not= (:knockback-vy after-player 0)
                                                    (:knockback-vy before-player 0))))
-                                  (assoc result player-id (ledge/clear-ledge-state after-player))
+                                  (assoc result player-id (bordes/clear-ledge-state after-player))
                                   result)))
                             players players)
          resolved-players (mark-resolved-melee-strikes after-ledge-hits melee-events)]

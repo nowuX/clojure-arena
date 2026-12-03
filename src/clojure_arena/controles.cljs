@@ -1,6 +1,6 @@
-(ns clojure-arena.input
-  (:require [clojure-arena.protocol :as protocol]
-            [clojure-arena.transport :as transport]))
+(ns clojure-arena.controles
+  (:require [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.conexion :as conexion]))
 
 (defonce pressed-keys (atom #{}))
 (defonce pending-jump (atom false))
@@ -25,7 +25,7 @@
      (if (contains? @pressed-keys "KeyA") 1 0)))
 
 (defn read-inputs []
-  (merge protocol/neutral-input
+  (merge mensajes/neutral-input
          {:horizontal (horizontal-input) :jump? @pending-jump :drop? @pending-drop :attack? @pending-attack}
          (zipmap @pending-abilities (repeat true))))
 
@@ -57,8 +57,8 @@
             fresh? (not (action-held? action))]
         (swap! pressed-keys conj code)
         (when fresh?
-          (when-not (transport/connected?) (swap! pending-abilities conj action))
-          (transport/send-input! (assoc protocol/neutral-input
+          (when-not (conexion/connected?) (swap! pending-abilities conj action))
+          (conexion/send-input! (assoc mensajes/neutral-input
                                         :horizontal (horizontal-input) action true)))))))
 
 (defn handle-key-down! [event]
@@ -73,10 +73,10 @@
         (when (and (not (.-repeat event))
                    (not (contains? @pressed-keys code)))
           (cond
-            (and (not (transport/connected?)) (= code jump-key-code)) (reset! pending-jump true)
-            (and (not (transport/connected?)) (= code drop-key-code)) (reset! pending-drop true))
+            (and (not (conexion/connected?)) (= code jump-key-code)) (reset! pending-jump true)
+            (and (not (conexion/connected?)) (= code drop-key-code)) (reset! pending-drop true))
           (swap! pressed-keys conj code)
-          (transport/send-input! (assoc protocol/neutral-input
+          (conexion/send-input! (assoc mensajes/neutral-input
                                         :horizontal (horizontal-input)
                                         :jump? (= code jump-key-code)
                                         :drop? (= code drop-key-code))))))))
@@ -87,16 +87,16 @@
       (.preventDefault event)
       (when (contains? @pressed-keys code)
         (swap! pressed-keys disj code)
-        (transport/send-input! (assoc protocol/neutral-input :horizontal (horizontal-input)))))))
+        (conexion/send-input! (assoc mensajes/neutral-input :horizontal (horizontal-input)))))))
 
 (defn handle-pointer-down! [event]
   (when (zero? (.-button event))
     (.preventDefault event)
-    (when-not (transport/connected?) (reset! pending-attack true))
-    (transport/send-input! (assoc protocol/neutral-input
+    (when-not (conexion/connected?) (reset! pending-attack true))
+    (conexion/send-input! (assoc mensajes/neutral-input
                                 :horizontal (horizontal-input) :attack? true))))
 
 (defn handle-blur! [_event]
   (reset! pressed-keys #{})
   (clear-pending-actions!)
-  (transport/send-input! protocol/neutral-input))
+  (conexion/send-input! mensajes/neutral-input))

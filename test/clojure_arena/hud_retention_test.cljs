@@ -1,10 +1,10 @@
 (ns clojure-arena.hud-retention-test
   (:require [cljs.test :refer-macros [deftest is testing]]
-            [clojure-arena.client :as client]
-            [clojure-arena.hud :as client-hud]
+            [clojure-arena.cliente :as cliente]
+            [clojure-arena.panel :as client-hud]
             [clojure-arena.hud-test-support :as hud]
-            [clojure-arena.render :as render]
-            [clojure-arena.transport :as transport]))
+            [clojure-arena.dibujo :as dibujo]
+            [clojure-arena.conexion :as conexion]))
 
 (defn window-double []
   #js {:addEventListener (fn [& _] nil)
@@ -26,10 +26,10 @@
             (js/Reflect.deleteProperty js/globalThis name)))))))
 
 (defn reset-client! []
-  (reset! transport/connection nil)
-  (reset! transport/connection-state {:status :closed})
+  (reset! conexion/connection nil)
+  (reset! conexion/connection-state {:status :closed})
   (with-redefs [js/cancelAnimationFrame (fn [& _] nil)]
-    (client/stop!)))
+    (cliente/stop!)))
 
 (deftest unchanged-and-movement-only-frames-do-not-write-the-hud
   (let [dom (hud/make-dom)
@@ -40,7 +40,7 @@
                   (assoc-in [:players :player-2 :y] 174))]
     (with-dom dom (fn []
       (reset-client!)
-      (reset! client/world original)
+      (reset! cliente/world original)
       (hud/reset-counters! counters)
       (client-hud/render-match! original)
       (let [player-1-row (hud/row-for dom "player-1")
@@ -69,7 +69,7 @@
         (is (= 0 (:text-writes @counters))
             "clock samples which round to the same displayed second do not rewrite text")
         (is (= 0 (:created @counters)))
-        (is (= original @client/world)
+        (is (= original @cliente/world)
             "presentation rendering never mutates the game's world atom"))))))
 
 
@@ -190,20 +190,20 @@
         scheduled (atom [])]
     (with-dom dom (fn []
       (reset-client!)
-      (reset! client/world snapshot)
-      (with-redefs [client/advance-world! (fn [_elapsed] 0)
-                  render/draw-world (fn [_canvas world] (swap! draws conj world))
+      (reset! cliente/world snapshot)
+      (with-redefs [cliente/advance-world! (fn [_elapsed] 0)
+                  dibujo/draw-world (fn [_canvas world] (swap! draws conj world))
                   client-hud/render-match! (fn [_world] nil)
                   js/requestAnimationFrame (fn [callback]
                                              (swap! scheduled conj callback)
                                              (count @scheduled))]
-      (client/frame nil nil 0 0)
-      (client/frame nil 0 0 16)
+      (cliente/frame nil nil 0 0)
+      (cliente/frame nil 0 0 16)
       (is (= [snapshot snapshot] @draws))
       (is (= 2 (count @scheduled))
           "HUD caching leaves the animation loop drawing every requested frame")
-      (is (= snapshot @client/world))
-      (reset! client/frame-id nil))))))
+      (is (= snapshot @cliente/world))
+      (reset! cliente/frame-id nil))))))
 
 
 (deftest dash-cooldown-rewrites-its-field-only-when-the-displayed-second-changes

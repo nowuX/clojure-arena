@@ -1,10 +1,10 @@
-(ns clojure-arena.server
+(ns clojure-arena.servidor
   (:require [clojure.string :as str]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.heartbeat :as heartbeat]
-            [clojure-arena.publication :as publication]
-            [clojure-arena.room :as room]
-            [clojure-arena.ticker :as ticker]
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.latido :as latido]
+            [clojure-arena.difusion :as difusion]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.reloj :as reloj]
             [org.httpkit.server :as http]
             [ring.middleware.content-type :refer [wrap-content-type]]
             [ring.middleware.file :refer [wrap-file]]
@@ -32,7 +32,7 @@
    (doseq [{:keys [connection-token connection-tokens message] :as effect} effects]
      (if connection-tokens
        (when publisher
-         (publication/publish! publisher effect))
+         (difusion/publish! publisher effect))
        (when-let [channel (get @connections connection-token)]
          (http/send! channel (pr-str message)))))))
 
@@ -50,7 +50,7 @@
                          (swap! connections dissoc connection-token)
                          (when heartbeat-driver
                            ((:forget! heartbeat-driver) connection-token))
-                         (room/enqueue-room-message!
+                         (sala/enqueue-room-message!
                           room-agent {:type :leave :connection-token connection-token})
                          (when expired?
                            (http/send! channel
@@ -72,16 +72,16 @@
                                           ((:register! heartbeat-driver)
                                            connection-token #(retire! channel true)))
                                         (http/send! channel (pr-str {:type :ready}))
-                                        (room/enqueue-room-message!
+                                        (sala/enqueue-room-message!
                                          room-agent {:type :join
                                                      :connection-token connection-token}))))
                          :on-receive (fn [channel message]
                                        (locking gate
                                          (when-not @retired?
                                            (let [{:keys [input reply]}
-                                                 (protocol/read-client-message message)]
+                                                 (mensajes/read-client-message message)]
                                              (if input
-                                               (room/enqueue-room-message!
+                                               (sala/enqueue-room-message!
                                                 room-agent {:type :input
                                                             :connection-token connection-token
                                                             :input input})
@@ -104,11 +104,11 @@
 (defn make-handler [public-dir]
   (let [connections (atom {})
         publisher (atom nil)
-        heartbeat-driver (heartbeat/make-driver
+        heartbeat-driver (latido/make-driver
                           (fn [token payload]
                             (when-let [channel (get @connections token)]
                               (http/send! channel (Frame$PingFrame. payload)))))
-        room-agent (room/make-room #(deliver-effects! connections @publisher %))
+        room-agent (sala/make-room #(deliver-effects! connections @publisher %))
         static-handler (-> routes
                            (wrap-file public-dir)
                            wrap-content-type
@@ -141,23 +141,23 @@
         server (http/run-server handler
                                 {:ip host :port port :legacy-return-value? false})]
     (try
-      (let [publisher (publication/start! (partial broadcast-world!
+      (let [publisher (difusion/start! (partial broadcast-world!
                                                   (::connections (meta handler))))]
         (reset! (::publisher (meta handler)) publisher)
         (try
-          (let [clock (ticker/start! (::room-agent (meta handler)))]
+          (let [clock (reloj/start! (::room-agent (meta handler)))]
             (try
               (swap! runtimes assoc server
                      {:ticker clock
                       :room-agent (::room-agent (meta handler))
-                      :heartbeat (heartbeat/start! (::heartbeat (meta handler)))
+                      :heartbeat (latido/start! (::heartbeat (meta handler)))
                       :publisher publisher})
               server
               (catch Exception error
-                (ticker/stop! clock)
+                (reloj/stop! clock)
                 (throw error))))
           (catch Exception error
-            (publication/stop! publisher)
+            (difusion/stop! publisher)
             (throw error))))
       (catch Exception error
         (when-let [stopped (http/server-stop! server {:timeout 1000})]
@@ -168,13 +168,13 @@
   (locking server
     (let [{:keys [ticker publisher heartbeat room-agent]} (get @runtimes server)]
       (try
-        (ticker/stop! ticker)
+        (reloj/stop! ticker)
         (finally
           (try
-            (heartbeat/stop! heartbeat)
+            (latido/stop! heartbeat)
             (finally
               (try
-                (publication/stop! publisher)
+                (difusion/stop! publisher)
                 (finally
                   (swap! runtimes dissoc server)
                   (when-let [stopped (http/server-stop! server {:timeout 1000})]

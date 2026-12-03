@@ -1,5 +1,5 @@
 (ns clojure-arena.stock-order-test
-  (:require [clojure-arena.game :as game]
+  (:require [clojure-arena.mundo :as mundo]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -7,7 +7,7 @@
 (def dt 0.1)
 
 (defn- player-at [x y radius]
-  (assoc (game/make-player "#ffffff" x y) :radius radius))
+  (assoc (mundo/make-player "#ffffff" x y) :radius radius))
 
 (defn- scene [players]
   {:blast-bounds blast-bounds
@@ -23,14 +23,14 @@
                           :stocks 0 :lifecycle :eliminated
                           :vx -100 :vy 60)
         world (scene {:fresh fresh :respawning respawning :eliminated eliminated})
-        stepped (game/step world
+        stepped (mundo/step world
                            {:fresh {:horizontal 1 :jump? true :attack? true}
                             :respawning {:horizontal -1 :jump? true :drop? true :attack? true}
                             :eliminated {:horizontal 1 :jump? true :attack? true}}
                            dt)]
-    (is (game/active-player? fresh))
-    (is (not (game/active-player? respawning)))
-    (is (not (game/active-player? eliminated)))
+    (is (mundo/active-player? fresh))
+    (is (not (mundo/active-player? respawning)))
+    (is (not (mundo/active-player? eliminated)))
     (is (> (get-in stepped [:players :fresh :x]) (:x fresh)))
     (is (= (dissoc respawning :respawn-seconds-left)
            (dissoc (get-in stepped [:players :respawning]) :respawn-seconds-left)))
@@ -53,7 +53,7 @@
         world (assoc (scene {:departing departing
                              :survivor (player-at 20 50 16)})
                      :platforms [semi])
-        lost (game/step world
+        lost (mundo/step world
                         {:departing {:horizontal -1 :jump? true :drop? true :attack? true}}
                         0)
         player (get-in lost [:players :departing])]
@@ -75,18 +75,18 @@
   (let [departing (assoc (player-at -97 50 16)
                          :stocks 3 :lifecycle :active :accumulated-percentage 35)
         initial (scene {:departing departing})
-        first-loss (game/step initial {} 0)
+        first-loss (mundo/step initial {} 0)
         after-first (get-in first-loss [:players :departing])
-        repeated (nth (iterate #(game/step % {} dt) first-loss) 5)
-        second-loss (game/step (assoc-in first-loss [:players :departing]
+        repeated (nth (iterate #(mundo/step % {} dt) first-loss) 5)
+        second-loss (mundo/step (assoc-in first-loss [:players :departing]
                                          (assoc after-first :lifecycle :active))
                                {} 0)
-        third-loss (game/step (assoc-in second-loss
+        third-loss (mundo/step (assoc-in second-loss
                                         [:players :departing :lifecycle]
                                         :active)
                               {} 0)
         eliminated (get-in third-loss [:players :departing])
-        repeated-elimination (game/step third-loss {} dt)]
+        repeated-elimination (mundo/step third-loss {} dt)]
     (is (= 2 (:stocks after-first)))
     (is (= :respawning (:lifecycle after-first)))
     (is (= (dissoc after-first :respawn-seconds-left)
@@ -103,11 +103,11 @@
                      (assoc :stocks 3 :lifecycle :active
                             :facing :left :spawn-locked? false :vx 400))
         target (assoc (player-at 70 50 10) :accumulated-percentage 20)
-        result (game/step (scene {:attacker attacker :target target})
+        result (mundo/step (scene {:attacker attacker :target target})
                           {:attacker {:attack? true}}
                           dt)
         attacker-after (get-in result [:players :attacker])]
-    (is (game/outside-arena? attacker-after blast-bounds)
+    (is (mundo/outside-arena? attacker-after blast-bounds)
         "the fast attacker has crossed the right blast edge")
     (is (= 2 (:stocks attacker-after)))
     (is (= :respawning (:lifecycle attacker-after)))
@@ -121,7 +121,7 @@
         escaping-target (assoc (player-at 90 50 10)
                                :vx 400 :stocks 2 :lifecycle :active
                                :accumulated-percentage 35)
-        result (game/step (scene {:attacker attacker :target escaping-target})
+        result (mundo/step (scene {:attacker attacker :target escaping-target})
                           {:attacker {:attack? true}}
                           dt)
         attacker-after (get-in result [:players :attacker])
@@ -151,9 +151,9 @@
                  :active-attacker active-attacker
                  :inactive-target inactive-target
                  :active-target active-target}
-        result (game/apply-melee-hits players)]
-    (is (= #{} (game/melee-target-ids players :inactive-attacker)))
-    (is (= #{} (game/melee-target-ids players :active-attacker)))
+        result (mundo/apply-melee-hits players)]
+    (is (= #{} (mundo/melee-target-ids players :inactive-attacker)))
+    (is (= #{} (mundo/melee-target-ids players :active-attacker)))
     (is (= inactive-attacker (get result :inactive-attacker)))
     (is (= inactive-target (get result :inactive-target)))
     (is (= active-target (get result :active-target)))
@@ -162,8 +162,8 @@
 (deftest simultaneous-ring-outs-do-not-depend-on-player-map-order
   (let [alpha (assoc (player-at -97 30 16) :stocks 3 :lifecycle :active)
         bravo (assoc (player-at 120 30 16) :stocks 2 :lifecycle :active)
-        alpha-first (game/step (scene (array-map :alpha alpha :bravo bravo)) {} 0)
-        bravo-first (game/step (scene (array-map :bravo bravo :alpha alpha)) {} 0)]
+        alpha-first (mundo/step (scene (array-map :alpha alpha :bravo bravo)) {} 0)
+        bravo-first (mundo/step (scene (array-map :bravo bravo :alpha alpha)) {} 0)]
     (is (= alpha-first bravo-first))
     (is (= {:alpha [2 :respawning]
             :bravo [1 :respawning]}
@@ -173,5 +173,5 @@
 
 (deftest worlds-without-blast-bounds-do-not-consume-a-stock
   (let [player (assoc (player-at -10000 50 16) :stocks 2 :lifecycle :active)
-        result (game/step {:platforms [] :players {:outside player}} {} 0)]
+        result (mundo/step {:platforms [] :players {:outside player}} {} 0)]
     (is (= player (get-in result [:players :outside])))))

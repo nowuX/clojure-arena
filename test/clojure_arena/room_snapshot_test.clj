@@ -1,18 +1,18 @@
 (ns clojure-arena.room-snapshot-test
   (:require [clojure.test :refer [deftest is testing]]
-            [clojure-arena.game :as game]
+            [clojure-arena.mundo :as mundo]
             [clojure-arena.match-test-helpers :as match-helpers]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room]
-            [clojure-arena.snapshot :as snapshot]))
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.esquema :as esquema]))
 
 (defn- join-room [state connection-token]
-  (:room (room/apply-room-message state
+  (:room (sala/apply-room-message state
                                   {:type :join
                                    :connection-token connection-token})))
 
 (defn- tick-room [state]
-  (room/apply-room-message state {:type :tick}))
+  (sala/apply-room-message state {:type :tick}))
 
 (defn- advance-room [state n]
   (nth (iterate (comp :room tick-room) state) n))
@@ -23,13 +23,13 @@
 (deftest current-factory-and-real-physics-snapshots-roundtrip-through-edn-test
   (testing "a complete current factory scene survives the wire roundtrip"
     (let [message {:type :snapshot :tick 0
-                   :world (match-helpers/running-world game/initial-world)}
-          decoded (protocol/decode (pr-str message))]
+                   :world (match-helpers/running-world mundo/initial-world)}
+          decoded (mensajes/decode (pr-str message))]
       (is (= message decoded))
-      (is (snapshot/snapshot-message? decoded))
-      (is (protocol/server-message? decoded))))
+      (is (esquema/snapshot-message? decoded))
+      (is (mensajes/server-message? decoded))))
   (testing "the snapshot emitted after a real room physics tick is wire-safe"
-    (let [joined (-> room/initial-room
+    (let [joined (-> sala/initial-room
                      (join-room :connection-a)
                      (join-room :connection-b))
           waiting-world (:world joined)
@@ -39,7 +39,7 @@
           result (tick-room started)
           next-room (:room result)
           message (:message (snapshot-effect result))
-          decoded (protocol/decode (pr-str message))]
+          decoded (mensajes/decode (pr-str message))]
       (is (= 121 (:tick next-room)))
       (is (= (:players waiting-world) (get-in prestart [:world :players]))
           "countdown ticks freeze player physics")
@@ -53,16 +53,16 @@
       (is (> (get-in next-room [:world :players :player-1 :y]) before-y)
           "physics begins on the tick after match start")
       (is (= message decoded))
-      (is (snapshot/snapshot-message? decoded))
-      (is (protocol/server-message? decoded)))))
+      (is (esquema/snapshot-message? decoded))
+      (is (mensajes/server-message? decoded)))))
 
 (deftest ticks-broadcast-one-snapshot-only-for-admitted-members-test
-  (let [empty-result (tick-room room/initial-room)]
+  (let [empty-result (tick-room sala/initial-room)]
     (is (= [] (:effects empty-result))
         "empty rooms should advance without broadcasting"))
   (doseq [member-count (range 1 5)]
     (let [tokens (mapv #(keyword (str "connection-" %)) (range member-count))
-          prepared (reduce join-room room/initial-room tokens)
+          prepared (reduce join-room sala/initial-room tokens)
           result (tick-room prepared)
           next-room (:room result)
           expected-effect {:connection-tokens (vec (keys (:members next-room)))
@@ -75,9 +75,9 @@
              (count (:connection-tokens (snapshot-effect result)))))
       (is (= member-count
              (count (get-in (snapshot-effect result) [:message :world :players]))))))
-  (let [four-members (reduce join-room room/initial-room
+  (let [four-members (reduce join-room sala/initial-room
                              [:connection-1 :connection-2 :connection-3 :connection-4])
-        fifth-join (room/apply-room-message
+        fifth-join (sala/apply-room-message
                     four-members
                     {:type :join :connection-token :connection-5})
         result (tick-room (:room fifth-join))]
@@ -87,7 +87,7 @@
         "a full room broadcasts to the four admitted tokens only")))
 
 (deftest tick-effect-captures-one-next-room-tick-world-and-recipient-vector-test
-  (let [prepared (reduce join-room room/initial-room [:alpha :beta :gamma])
+  (let [prepared (reduce join-room sala/initial-room [:alpha :beta :gamma])
         result (tick-room prepared)
         next-room (:room result)
         [effect] (:effects result)]
@@ -109,19 +109,19 @@
 (deftest post-commit-watch-sees-captured-snapshot-and-delayed-inspection-keeps-its-tick-test
   (let [room-ref (atom nil)
         watch-records (atom [])
-        room-agent (room/make-room
+        room-agent (sala/make-room
                     (fn [effects]
                       (swap! watch-records conj
                              {:effects effects
                               :committed-room (:room (deref @room-ref))})))]
     (try
       (reset! room-ref room-agent)
-      (room/enqueue-room-message! room-agent
+      (sala/enqueue-room-message! room-agent
                                   {:type :join :connection-token :connection-a})
       (await-agent! room-agent)
-      (room/enqueue-room-message! room-agent {:type :tick})
+      (sala/enqueue-room-message! room-agent {:type :tick})
       (await-agent! room-agent)
-      (room/enqueue-room-message! room-agent {:type :tick})
+      (sala/enqueue-room-message! room-agent {:type :tick})
       (await-agent! room-agent)
       (let [snapshot-records
             (filterv (fn [{:keys [effects]}]

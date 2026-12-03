@@ -1,12 +1,12 @@
 # Combate
 
-El combate comparte las mismas reglas puras en local y en línea (`combat.cljc`, `game.cljc` y `projectile.cljc`). El movimiento, el Dash y las vidas están en [Simulación](simulacion.md); las fases y contendientes en [Partidas](partidas.md); y el orden del tick en [Arquitectura](arquitectura.md).
+El combate comparte las mismas reglas puras en local y en línea (`combate.cljc`, `mundo.cljc` y `granadas.cljc`). El movimiento, el Dash y las vidas están en [Simulación](simulacion.md); las fases y contendientes en [Partidas](partidas.md); y el orden del tick en [Arquitectura](arquitectura.md).
 
 ## Prioridad ofensiva e inmunidad
 
-En cada tick, `combat/select-offensive-action` acepta como máximo una acción ofensiva con prioridad `:nova > :grenade > :melee`. Una acción de mayor prioridad que no esté lista no bloquea a las demás. Ninguna acción ofensiva se acepta durante el bloqueo inicial, un Dash o la preparación de Nova.
+En cada tick, `combate/select-offensive-action` acepta como máximo una acción ofensiva con prioridad `:nova > :grenade > :melee`. Una acción de mayor prioridad que no esté lista no bloquea a las demás. Ninguna acción ofensiva se acepta durante el bloqueo inicial, un Dash o la preparación de Nova.
 
-La inmunidad (`combat/immune-target?`) combina la protección de reaparición (`2` s) y un Dash activo (`8` ticks). Bloquea tanto el porcentaje como el empuje y consume el golpe sin diferirlo (`inmunidad > Q`). Lanzar `R` o activar `F` termina al instante la protección de reaparición.
+La inmunidad (`combate/immune-target?`) combina la protección de reaparición (`2` s) y un Dash activo (`8` ticks). Bloquea tanto el porcentaje como el empuje y consume el golpe sin diferirlo (`inmunidad > Q`). Lanzar `R` o activar `F` termina al instante la protección de reaparición.
 
 ## Resumen de acciones
 
@@ -42,10 +42,10 @@ Al llegar a `100`, `F` consume la carga e inicia `10` ticks (`0.25` s) de prepar
 
 ## Resolución simultánea y atribución
 
-Tras el movimiento y las caídas fuera de límites, `combat/resolve-hits` resuelve todos los golpes pendientes del tick (cuerpo a cuerpo, granadas y Nova) sobre una misma instantánea compartida y sin depender del orden del mapa de jugadores:
+Tras el movimiento y las caídas fuera de límites, `combate/resolve-hits` resuelve todos los golpes pendientes del tick (cuerpo a cuerpo, granadas y Nova) sobre una misma instantánea compartida y sin depender del orden del mapa de jugadores:
 
 1. Excluye autogolpes, objetivos inactivos e inmunes, y marca cada `:source-id` para evitar repeticiones.
 2. Suma primero todos los porcentajes válidos de cada objetivo en `:accumulated-percentage`.
 3. Calcula todos los impulsos del tick con ese `P` final y los acumula por eje en velocidad y el impulso recibido (`:knockback-vx`, `:knockback-vy`), salvo si `Q` está activa. En granada y Nova, el empuje radial tiene sesgo ascendente y se reduce linealmente hasta quedar en el `60 %` en el borde del radio.
 
-Cada golpe efectivo actualiza `:last-hit-by` (el rival que más porcentaje aportó en ese tick) y `:last-hit-tick`. Ante una caída fuera de límites, `match.cljc` acredita la eliminación (y `+15` de carga de Nova) a `:last-hit-by` si ese contendiente no abandonó y el golpe ocurrió dentro de los últimos `320` ticks (`8` s); de lo contrario, cuenta como autocaída.
+Cada golpe efectivo actualiza `:last-hit-by` (el rival que más porcentaje aportó en ese tick) y `:last-hit-tick`. Ante una caída fuera de límites, `partida.cljc` acredita la eliminación (y `+15` de carga de Nova) a `:last-hit-by` si ese contendiente no abandonó y el golpe ocurrió dentro de los últimos `320` ticks (`8` s); de lo contrario, cuenta como autocaída.

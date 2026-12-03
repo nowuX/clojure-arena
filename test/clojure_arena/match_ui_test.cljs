@@ -1,9 +1,9 @@
 (ns clojure-arena.match-ui-test
   (:require [cljs.test :refer-macros [deftest is use-fixtures]]
-            [clojure-arena.hud :as hud]
-            [clojure-arena.render :as render]
-            [clojure-arena.game :as game]
-            [clojure-arena.match :as match]
+            [clojure-arena.panel :as panel]
+            [clojure-arena.dibujo :as dibujo]
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.partida :as partida]
             [clojure-arena.match-countdown-test :as countdown]))
 
 (use-fixtures :each
@@ -26,20 +26,20 @@
 
 (deftest match-clock-and-phase-labels-follow-the-snapshot
   (doseq [[seconds text] [[180 "03:00"] [179.975 "03:00"] [60 "01:00"] [0.025 "00:01"] [0 "00:00"]]]
-    (is (= text (hud/format-clock seconds))))
-  (is (= "Esperando jugadores (mínimo 2)." (hud/match-status-text match/initial-match)))
-  (is (= "La partida comienza en 1 s" (hud/match-status-text {:phase :countdown :countdown-seconds-left 0.025}))))
+    (is (= text (panel/format-clock seconds))))
+  (is (= "Esperando jugadores (mínimo 2)." (panel/match-status-text partida/initial-match)))
+  (is (= "La partida comienza en 1 s" (panel/match-status-text {:phase :countdown :countdown-seconds-left 0.025}))))
 
 (deftest departed-winner-and-standings-use-captured-order-and-neutral-text
-  (let [running (match/step (countdown/entrants) {} 3)
-        finished (match/remove-player running :player-2)
-        departed (match/remove-player finished :player-1)
+  (let [running (partida/step (countdown/entrants) {} 3)
+        finished (partida/remove-player running :player-2)
+        departed (partida/remove-player finished :player-1)
         status (element) result (element) standings (element) players (element)
         doc #js {:getElementById (fn [id] (case id "match-status" status "match-result" result
                                                    "match-standings" standings "players" players nil))
                       :createElement (fn [_] (element))}]
     (with-redefs [js/document doc]
-      (hud/render-match! departed)
+      (panel/render-match! departed)
       (is (= "Ganador: player-1 · Último contendiente" (.-textContent result)))
       (is (= 0 (.-length (.-children players))))
       (let [rows (array-seq (.-children standings))]
@@ -50,22 +50,22 @@
                (.-textContent (aget (.-children (first rows)) 4))))
         (is (nil? (.-color (.-style (aget (.-children (first rows)) 4))))))
       (is (nil? (.-color (.-style result))))
-      (hud/render-match! (assoc departed :match match/initial-match))
+      (panel/render-match! (assoc departed :match partida/initial-match))
       (is (= "" (.-textContent result)))
       (is (= 0 (.-length (.-children standings)))))
     (is (= :player-1 (get-in departed [:match :result :winner-id])))))
 
 (deftest observer-row-does-not-draw-a-body-or-change-the-roster
-  (let [running (match/step (countdown/entrants) {} 3)
-        world (match/add-player running :player-3 (game/make-player "#4ade80" 460 160))
+  (let [running (partida/step (countdown/entrants) {} 3)
+        world (partida/add-player running :player-3 (mundo/make-player "#4ade80" 460 160))
         players (element) drawn (atom [])
         doc #js {:getElementById (fn [id] (when (= "players" id) players))
                       :createElement (fn [_] (element))}]
     (with-redefs [js/document doc
-                  render/draw-background (fn [& _]) render/draw-platform (fn [& _])
-                  render/draw-player (fn [_ player] (swap! drawn conj player))]
-      (render/draw-world #js {:getContext (fn [_] #js {:fillText (fn [& _])})} world)
-      (hud/render-match! world)
+                  dibujo/draw-background (fn [& _]) dibujo/draw-platform (fn [& _])
+                  dibujo/draw-player (fn [_ player] (swap! drawn conj player))]
+      (dibujo/draw-world #js {:getContext (fn [_] #js {:fillText (fn [& _])})} world)
+      (panel/render-match! world)
       (is (= 2 (count @drawn)))
       (is (= 3 (.-length (.-children players))))
       (is (= "Observador · próxima partida"

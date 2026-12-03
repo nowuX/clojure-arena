@@ -1,21 +1,21 @@
 (ns clojure-arena.room-leave-test
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is testing]]
-            [clojure-arena.protocol :as protocol]
-            [clojure-arena.room :as room]))
+            [clojure-arena.mensajes :as mensajes]
+            [clojure-arena.sala :as sala]))
 
 (defn- join-room [state connection-token]
-  (room/apply-room-message state
+  (sala/apply-room-message state
                            {:type :join
                             :connection-token connection-token}))
 
 (defn- leave-room [state connection-token]
-  (room/apply-room-message state
+  (sala/apply-room-message state
                            {:type :leave
                             :connection-token connection-token}))
 
 (defn- input-room [state connection-token input]
-  (room/apply-room-message state
+  (sala/apply-room-message state
                            {:type :input
                             :connection-token connection-token
                             :input input}))
@@ -23,11 +23,11 @@
 (defn- join-many [connection-tokens]
   (reduce (fn [state connection-token]
             (:room (join-room state connection-token)))
-          room/initial-room
+          sala/initial-room
           connection-tokens))
 
 (deftest leave-message-requires-an-exact-map-and-non-nil-token-test
-  (let [state (:room (join-room room/initial-room :connection-a))
+  (let [state (:room (join-room sala/initial-room :connection-a))
         invalid-messages [nil
                           {}
                           {:type :leave}
@@ -37,7 +37,7 @@
                           {:type :leave :connection-token :connection-a
                            :token :connection-a}]]
     (doseq [message invalid-messages]
-      (let [result (room/apply-room-message state message)]
+      (let [result (sala/apply-room-message state message)]
         (is (identical? state (:room result))
             (str "invalid leave should preserve room identity for "
                  (pr-str message)))
@@ -50,9 +50,9 @@
 
 (deftest leave-removes-membership-player-and-input-in-one-pure-transition-test
   (let [joined (join-many [:connection-a :connection-b :connection-c])
-        input-a (assoc protocol/neutral-input :horizontal -1 :drop? true)
-        input-b (assoc protocol/neutral-input :horizontal 1 :jump? true :attack? true)
-        input-c (assoc protocol/neutral-input :attack? true)
+        input-a (assoc mensajes/neutral-input :horizontal -1 :drop? true)
+        input-b (assoc mensajes/neutral-input :horizontal 1 :jump? true :attack? true)
+        input-c (assoc mensajes/neutral-input :attack? true)
         prepared (-> joined
                      (assoc :tick 23)
                      (assoc :inputs-by-player
@@ -103,22 +103,22 @@
 (deftest stale-input-and-repeated-leave-cannot-affect-a-new-player-with-reused-color-test
   (let [old-token :old-connection
         new-token :new-connection
-        old-joined (:room (join-room room/initial-room old-token))
-        old-input (assoc protocol/neutral-input :horizontal 1 :jump? true)
+        old-joined (:room (join-room sala/initial-room old-token))
+        old-input (assoc mensajes/neutral-input :horizontal 1 :jump? true)
         old-active (:room (input-room old-joined old-token old-input))
         after-leave (:room (leave-room old-active old-token))
         repeated-leave (leave-room after-leave old-token)
         new-joined (join-room after-leave new-token)
         current-room (:room new-joined)
         stale-input (input-room current-room old-token
-                                (assoc protocol/neutral-input :horizontal -1 :attack? true))
+                                (assoc mensajes/neutral-input :horizontal -1 :attack? true))
         stale-leave (leave-room (:room stale-input) old-token)]
     (is (identical? after-leave (:room repeated-leave)))
     (is (= {:room after-leave :effects []} repeated-leave))
     (is (= {:player-id :player-2 :color :cyan}
            (get-in current-room [:members new-token])))
     (is (= #{:player-2} (set (keys (get-in current-room [:world :players])))))
-    (is (= protocol/neutral-input
+    (is (= mensajes/neutral-input
            (get-in current-room [:inputs-by-player :player-2])))
     (is (= current-room (:room stale-input)))
     (is (identical? current-room (:room stale-input)))
@@ -131,7 +131,7 @@
 (deftest next-tick-snapshot-contains-only-remaining-players-and-recipients-test
   (let [joined (join-many [:connection-a :connection-b])
         after-leave (:room (leave-room joined :connection-a))
-        result (room/apply-room-message after-leave {:type :tick})
+        result (sala/apply-room-message after-leave {:type :tick})
         snapshot (first (:effects result))]
     (is (= 1 (get-in result [:room :tick])))
     (is (= [{:connection-tokens [:connection-b]
@@ -163,7 +163,7 @@
     (is (= 6 (:next-player-number final-room)))
     (is (= :player-5 (get-in final-room [:members :connection-e :player-id])))
     (is (= :crimson (get-in final-room [:members :connection-e :color])))
-    (is (= (assoc (room/make-spawn-player :crimson) :stocks 0 :lifecycle :waiting)
+    (is (= (assoc (sala/make-spawn-player :crimson) :stocks 0 :lifecycle :waiting)
            (get-in final-room [:world :players :player-5])))
     (is (= #{:connection-a :connection-c :connection-d :connection-e}
            (set (keys (:members final-room))))

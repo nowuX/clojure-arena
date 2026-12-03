@@ -1,11 +1,11 @@
 (ns clojure-arena.server-match-flow-test
   (:require [clojure.test :refer [deftest is testing]]
-            [clojure-arena.room :as room]
-            [clojure-arena.server :as server]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.servidor :as servidor]
             [clojure-arena.server-leave-test :as leave]
             [clojure-arena.server-snapshot-test :as snapshots]
-            [clojure-arena.snapshot :as snapshot]
-            [clojure-arena.ticker :as ticker]
+            [clojure-arena.esquema :as esquema]
+            [clojure-arena.reloj :as reloj]
             [clojure-arena.websocket-test :as ws]
             [org.httpkit.server :as http]))
 
@@ -20,14 +20,14 @@
 
 (defn- tick! [room-agent n]
   (dotimes [_ n]
-    (room/enqueue-room-message! room-agent {:type :tick}))
+    (sala/enqueue-room-message! room-agent {:type :tick}))
   (#'snapshots/await-room! room-agent))
 
 (defn- shared-snapshots! [connections tick-number]
   (let [messages (#'snapshots/snapshots-at! connections tick-number)]
     (is (apply = messages)
         (str "all clients should receive the same world at tick " tick-number))
-    (is (every? snapshot/snapshot-message? messages))
+    (is (every? esquema/snapshot-message? messages))
     messages))
 
 (defn- await-departure! [room-agent player-id]
@@ -39,10 +39,10 @@
 
 (deftest real-websockets-share-a-forfeit-result-and-complete-a-draw-rematch
   (let [captured-room (atom nil)
-        instance (with-redefs [ticker/start! (fn [room-agent]
+        instance (with-redefs [reloj/start! (fn [room-agent]
                                                (reset! captured-room room-agent)
                                                nil)]
-                   (server/start! {:host (host) :port 0}))
+                   (servidor/start! {:host (host) :port 0}))
         room-agent @captured-room
         port (http/server-port instance)
         connections (atom [])]
@@ -86,7 +86,7 @@
               (is (true? (get-in world [:match :contenders :player-1 :forfeited?])))
               (is (nil? (get-in world [:players :player-1])))
               (is (= :waiting (get-in world [:players :player-3 :lifecycle])))
-              (is (every? snapshot/snapshot-message? finished)))
+              (is (every? esquema/snapshot-message? finished)))
           (let [departed-observer (:identity observer-a)]
             (#'ws/close-websocket! (:websocket observer-a) (:events observer-a))
             (is (#'leave/await-room-state!
@@ -157,12 +157,12 @@
       (finally
         (doseq [{:keys [websocket]} @connections]
           (#'ws/abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))
 
 (deftest real-websockets-share-stock-loss-respawn-protection-and-elimination
   (let [captured (atom nil)
-        instance (with-redefs [ticker/start! (fn [room-agent] (reset! captured room-agent) nil)]
-                   (server/start! {:host (host) :port 0}))
+        instance (with-redefs [reloj/start! (fn [room-agent] (reset! captured room-agent) nil)]
+                   (servidor/start! {:host (host) :port 0}))
         room-agent @captured
         connections (atom [])
         exit! (fn []
@@ -211,4 +211,4 @@
           (is (= 2 (count (get-in @room-agent [:room :members]))))))
       (finally
         (doseq [{:keys [websocket]} @connections] (#'ws/abort-websocket! websocket))
-        (server/stop! instance)))))
+        (servidor/stop! instance)))))

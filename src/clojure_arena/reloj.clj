@@ -1,5 +1,5 @@
-(ns clojure-arena.ticker
-  (:require [clojure-arena.room :as room])
+(ns clojure-arena.reloj
+  (:require [clojure-arena.sala :as sala])
   (:import [java.util.concurrent Executors ScheduledExecutorService ScheduledFuture
             ThreadFactory TimeUnit]))
 
@@ -17,7 +17,7 @@
                            (fn [{:keys [room] :as envelope}]
                              (try
                                (if @running?
-                                 (room/apply-room-message room {:type :tick})
+                                 (sala/apply-room-message room {:type :tick})
                                  envelope)
                                (finally
                                  (reset! pending? false)))))

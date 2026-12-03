@@ -2,9 +2,9 @@
   (:require [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.test :refer [deftest is]]
-            [clojure-arena.game :as game]
-            [clojure-arena.room :as room]
-            [clojure-arena.match :as match]))
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.sala :as sala]
+            [clojure-arena.partida :as partida]))
 
 (def spawn-cases
   [{:connection-token :connection-a
@@ -29,12 +29,12 @@
     :x 460}])
 
 (defn- join-room [state connection-token]
-  (room/apply-room-message state
+  (sala/apply-room-message state
                            {:type :join
                             :connection-token connection-token}))
 
 (defn- join-sequence [connection-tokens]
-  (loop [state room/initial-room
+  (loop [state sala/initial-room
          tokens (seq connection-tokens)
          results []]
     (if-let [connection-token (first tokens)]
@@ -43,31 +43,31 @@
       results)))
 
 (defn- expected-player [{:keys [x fill]}]
-  (assoc (game/make-player fill x 160)
+  (assoc (mundo/make-player fill x 160)
          :stocks 0
          :lifecycle :waiting))
 
 (deftest initial-room-keeps-browser-fixtures-out-of-the-room-world-test
-  (let [browser-world-before game/initial-world]
+  (let [browser-world-before mundo/initial-world]
     (is (= {:tick 0
             :members {}
             :next-player-number 1
             :inputs-by-player {}
-            :world (assoc game/initial-world :players {} :match match/initial-match)}
-           room/initial-room))
-    (is (= (:platforms game/initial-world)
-           (get-in room/initial-room [:world :platforms])))
-    (is (= {} (get-in room/initial-room [:world :players])))
-    (is (= match/initial-match (get-in room/initial-room [:world :match])))
-    (is (seq (:players game/initial-world))
+            :world (assoc mundo/initial-world :players {} :match partida/initial-match)}
+           sala/initial-room))
+    (is (= (:platforms mundo/initial-world)
+           (get-in sala/initial-room [:world :platforms])))
+    (is (= {} (get-in sala/initial-room [:world :players])))
+    (is (= partida/initial-match (get-in sala/initial-room [:world :match])))
+    (is (seq (:players mundo/initial-world))
         "the browser's local fixture world should remain populated")
-    (is (= browser-world-before game/initial-world)
+    (is (= browser-world-before mundo/initial-world)
         "room initialization should leave browser fixtures unchanged")))
 
 (deftest pure-player-factories-remain-active-three-stock-fixtures-test
   (doseq [{:keys [color fill x]} spawn-cases]
-    (let [factory-player (room/make-spawn-player color)]
-      (is (= (game/make-player fill x 160) factory-player))
+    (let [factory-player (sala/make-spawn-player color)]
+      (is (= (mundo/make-player fill x 160) factory-player))
       (is (= :active (:lifecycle factory-player)))
       (is (= 3 (:stocks factory-player))))))
 
@@ -84,7 +84,7 @@
                       spawn-cases))]
     (doseq [{:keys [color fill x]} spawn-cases]
       (is (= {:fill fill :x x :y 160}
-             (room/spawn-config color))))
+             (sala/spawn-config color))))
     (is (= (mapv :color spawn-cases)
            (mapv (comp :color :message first :effects) results)))
     (is (= (mapv :player-id spawn-cases)
@@ -147,7 +147,7 @@
     (is (not (contains? world :members)))))
 
 (deftest duplicate-join-preserves-the-existing-play-state-exactly-test
-  (let [joined (:room (join-room room/initial-room :returning-connection))
+  (let [joined (:room (join-room sala/initial-room :returning-connection))
         player-id (get-in joined [:members :returning-connection :player-id])
         played-player (assoc (get-in joined [:world :players player-id])
                              :x 511
@@ -186,7 +186,7 @@
            (:effects rejected)))))
 
 (deftest player-state-is-independent-across-changes-and-later-joins-test
-  (let [first-room (:room (join-room room/initial-room :first-connection))
+  (let [first-room (:room (join-room sala/initial-room :first-connection))
         first-id (get-in first-room [:members :first-connection :player-id])
         first-played (assoc (get-in first-room [:world :players first-id])
                             :spawn-locked? false
@@ -225,7 +225,7 @@
         factory-world (assoc (:world joined-room)
                              :players (into {}
                                             (map (fn [{:keys [player-id color]}]
-                                                   [player-id (room/make-spawn-player color)]))
+                                                   [player-id (sala/make-spawn-player color)]))
                                             spawn-cases))
         first-id :player-1
         second-id :player-2
@@ -234,11 +234,11 @@
                   (assoc-in [:players first-id :vy] 240)
                   (assoc-in [:players first-id :air-jumps-left] 0)
                   (assoc-in [:players second-id :air-jumps-left] 0))
-        first-tick (game/step world {} 0.025)
+        first-tick (mundo/step world {} 0.025)
         first-player (get-in first-tick [:players first-id])
         still-falling-player (get-in first-tick [:players second-id])
-        completed (nth (iterate #(game/step % {} 0.025) first-tick) 40)]
-    (is (= (:platforms game/initial-world) (:platforms world)))
+        completed (nth (iterate #(mundo/step % {} 0.025) first-tick) 40)]
+    (is (= (:platforms mundo/initial-world) (:platforms world)))
     (is (== 264 (:y first-player)))
     (is (false? (:spawn-locked? first-player)))
     (is (= 1 (:air-jumps-left first-player))

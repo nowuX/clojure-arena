@@ -1,6 +1,6 @@
 (ns clojure-arena.recover-test
-  (:require [clojure-arena.game :as game]
-            [clojure-arena.match :as match]
+  (:require [clojure-arena.mundo :as mundo]
+            [clojure-arena.partida :as partida]
             #?(:clj [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])))
 
@@ -12,13 +12,13 @@
   (< (abs (- actual expected)) 1e-9))
 
 (defn- body [x & {:as overrides}]
-  (merge (assoc (game/make-player "#22d3ee" x 84) :spawn-locked? false) overrides))
+  (merge (assoc (mundo/make-player "#22d3ee" x 84) :spawn-locked? false) overrides))
 
 (defn- scene [players]
   {:blast-bounds bounds :platforms [floor] :players players})
 
 (defn- run-ticks [world inputs]
-  (reductions (fn [world input] (game/step world input dt)) world inputs))
+  (reductions (fn [world input] (mundo/step world input dt)) world inputs))
 
 (defn- after [world inputs id]
   (get-in (last (run-ticks world inputs)) [:players id]))
@@ -30,7 +30,7 @@
 (deftest e-reduces-percentage-by-thirty-percent-of-its-current-value
   (is (close-to? 56 (:accumulated-percentage (recover-once 80))))
   (is (close-to? 14 (:accumulated-percentage (recover-once 20))))
-  (is (= game/recover-cooldown (:recover-cooldown-left (recover-once 80)))
+  (is (= mundo/recover-cooldown (:recover-cooldown-left (recover-once 80)))
       "the cooldown is not decremented on its activation tick")
   (let [rejected (recover-once 0)]
     (is (zero? (:accumulated-percentage rejected)))
@@ -40,7 +40,7 @@
   (let [worlds (vec (run-ticks (scene {:target (body 300 :accumulated-percentage 100)})
                                (repeat 482 {:target {:recover? true}})))
         activations (keep-indexed (fn [index world]
-                                    (when (= game/recover-cooldown
+                                    (when (= mundo/recover-cooldown
                                              (get-in world [:players :target :recover-cooldown-left]))
                                       index))
                                   worlds)]
@@ -73,7 +73,7 @@
         locked (after (scene {:target (body 300 :accumulated-percentage 40 :spawn-locked? true)})
                       [{:target {:recover? true}}] :target)]
     (is (close-to? 28 (:accumulated-percentage both)))
-    (is (game/antiknockback-active? both))
+    (is (mundo/antiknockback-active? both))
     (is (= 1 (:melee-strike-id both)))
     (is (= 40 (:accumulated-percentage locked)))
     (is (zero? (:recover-cooldown-left locked)))))
@@ -107,13 +107,13 @@
 
 (deftest winner-comparison-uses-the-unrounded-percentage
   (let [contenders {:player-1 {:color "#22d3ee" :stocks 2 :forfeited? false
-                               :accumulated-percentage (* 80 game/recover-factor)}
+                               :accumulated-percentage (* 80 mundo/recover-factor)}
                     :player-2 {:color "#e11d48" :stocks 2 :forfeited? false
                                :accumulated-percentage 56.04}}
-        result (match/result-for contenders 0)]
+        result (partida/result-for contenders 0)]
     (is (= :time-limit (:reason result)))
     (is (= :player-1 (:winner-id result)) "56 beats 56.04 although both display as 56 %")
-    (is (nil? (:winner-id (match/result-for (assoc-in contenders [:player-2 :accumulated-percentage]
-                                                      (* 80 game/recover-factor))
+    (is (nil? (:winner-id (partida/result-for (assoc-in contenders [:player-2 :accumulated-percentage]
+                                                      (* 80 mundo/recover-factor))
                                             0)))
         "only an exact stored tie draws")))

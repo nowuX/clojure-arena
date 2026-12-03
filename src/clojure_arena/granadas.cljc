@@ -1,4 +1,4 @@
-(ns clojure-arena.projectile)
+(ns clojure-arena.granadas)
 
 (def grenade-cooldown 13)
 (def grenade-radius 6)

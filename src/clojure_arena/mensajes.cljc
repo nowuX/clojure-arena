@@ -1,5 +1,5 @@
-(ns clojure-arena.protocol
-  (:require [clojure-arena.snapshot :as snapshot]
+(ns clojure-arena.mensajes
+  (:require [clojure-arena.esquema :as esquema]
             #?(:clj [clojure.edn :as edn]
                :cljs [cljs.tools.reader.edn :as edn])
             #?(:cljs [cljs.tools.reader.reader-types :as readers])))
@@ -66,7 +66,7 @@
   (or (= {:type :ready} message)
       (= {:type :pong} message)
       (= {:type :room-full} message)
-      (snapshot/snapshot-message? message)
+      (esquema/snapshot-message? message)
       (and (map? message)
            (= #{:type :player-id :color} (set (keys message)))
            (= :identity (:type message))

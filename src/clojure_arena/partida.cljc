@@ -1,8 +1,8 @@
-(ns clojure-arena.match
-  (:require [clojure-arena.combat :as combat]
-            [clojure-arena.game :as game]
-            [clojure-arena.ledge :as ledge]
-            [clojure-arena.projectile :as projectile]))
+(ns clojure-arena.partida
+  (:require [clojure-arena.combate :as combate]
+            [clojure-arena.mundo :as mundo]
+            [clojure-arena.bordes :as bordes]
+            [clojure-arena.granadas :as granadas]))
 
 (def countdown-duration 3)
 (def duration 180)
@@ -26,7 +26,7 @@
 (defn playing? [world player-id]
   (and (= :running (get-in world [:match :phase]))
        (contender? world player-id)
-       (game/active-player? (get-in world [:players player-id]))))
+       (mundo/active-player? (get-in world [:players player-id]))))
 
 (defn- reconcile-entrants [world]
   (let [phase (get-in world [:match :phase])
@@ -85,7 +85,7 @@
         (map (fn [[player-id player]]
                [player-id (-> player
                               (assoc :nova-windup-ticks-left 0)
-                              ledge/clear-ledge-state)]))
+                              bordes/clear-ledge-state)]))
         players))
 
 (defn- finish-if-decided [world]
@@ -108,17 +108,17 @@
                 world)]
     (-> world
         (update :players dissoc player-id)
-        (update :projectiles projectile/remove-for-owner player-id)
+        (update :projectiles granadas/remove-for-owner player-id)
         reconcile-entrants
         finish-if-decided)))
 
 (defn- start-match [world]
   (let [players (into {}
                       (map (fn [[player-id player]]
-                             [player-id (-> (game/make-player (:color player)
+                             [player-id (-> (mundo/make-player (:color player)
                                                              (:spawn-x player)
                                                              (:spawn-y player))
-                                            game/grant-spawn-protection)]))
+                                            mundo/grant-spawn-protection)]))
                       (:players world))
         contenders (into {}
                          (map (fn [[player-id player]]
@@ -150,8 +150,8 @@
   (reduce-kv
     (fn [{:keys [contenders credits] :as acc} victim-id before-player]
       (if (and (nonforfeited-contender? pre-loss-contenders victim-id)
-               (game/active-player? before-player)
-               (not (game/active-player? (get after-players victim-id))))
+               (mundo/active-player? before-player)
+               (not (mundo/active-player? (get after-players victim-id))))
         (let [{:keys [last-hit-by last-hit-tick]} before-player
               age (when (some? last-hit-tick) (- simulation-tick last-hit-tick))
               credited? (and (some? last-hit-by)
@@ -173,8 +173,8 @@
     (fn [result attacker-id credit-count]
       (if (contains? (:players result) attacker-id)
         (update-in result [:players attacker-id]
-                   combat/add-nova-charge
-                   (* credit-count combat/nova-elimination-charge))
+                   combate/add-nova-charge
+                   (* credit-count combate/nova-elimination-charge))
         result))
     world
     credits))
@@ -187,7 +187,7 @@
         simulation-world (if (= (count player-ids) (count players))
                            world
                            (assoc world :players (select-keys players player-ids)))
-        advanced (game/step simulation-world inputs-by-player dt current-tick)
+        advanced (mundo/step simulation-world inputs-by-player dt current-tick)
         {attributed-contenders :contenders :keys [credits]}
         (attribute-ring-outs pre-loss-contenders
                              (:players simulation-world)
@@ -209,7 +209,7 @@
         (update-in [:match :time-seconds-left]
                    (fn [seconds]
                      (let [remaining (- seconds dt)]
-                       (if (<= remaining game/cooldown-epsilon) 0 remaining))))
+                       (if (<= remaining mundo/cooldown-epsilon) 0 remaining))))
         finish-if-decided)))
 
 (defn- reset-match [world]
@@ -218,7 +218,7 @@
               (fn [players]
                 (into {}
                       (map (fn [[player-id player]]
-                             [player-id (assoc (game/make-player (:color player)
+                             [player-id (assoc (mundo/make-player (:color player)
                                                                 (:spawn-x player)
                                                                 (:spawn-y player))
                                                :lifecycle :waiting :stocks 0)]))
@@ -229,7 +229,7 @@
 
 (defn- step-finished [world dt]
   (let [remaining (- (get-in world [:match :intermission-seconds-left]) dt)]
-    (if (<= remaining game/cooldown-epsilon)
+    (if (<= remaining mundo/cooldown-epsilon)
       (reset-match world)
       (assoc-in world [:match :intermission-seconds-left] remaining))))
 
@@ -239,7 +239,7 @@
     (let [world (reconcile-entrants world)]
       (if (= :countdown (get-in world [:match :phase]))
         (let [remaining (- (get-in world [:match :countdown-seconds-left]) dt)]
-          (if (<= remaining game/cooldown-epsilon)
+          (if (<= remaining mundo/cooldown-epsilon)
             (start-match world)
             (assoc-in world [:match :countdown-seconds-left] remaining)))
         world))
