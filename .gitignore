@@ -6,3 +6,6 @@
 /target/
 /public/js/
 /public/js-release/
+
+# Local scratch files (not uploaded)
+/tmp/
